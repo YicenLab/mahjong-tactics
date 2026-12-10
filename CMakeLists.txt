@@ -14,6 +14,12 @@ endif()
 add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 
 # ------------------------------------------------------------------------------
+# Third-party: nlohmann/json (header-only)
+# ------------------------------------------------------------------------------
+add_library(nlohmann_json INTERFACE)
+target_include_directories(nlohmann_json INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+
+# ------------------------------------------------------------------------------
 # Target 1: mt_core (Pure C++20 domain engine: zero UI / zero network / zero OS)
 # ------------------------------------------------------------------------------
 add_library(mt_core STATIC
@@ -28,6 +34,17 @@ add_library(mt_core STATIC
     src/core/scenario_generator.cpp
 )
 target_include_directories(mt_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# ------------------------------------------------------------------------------
+# Target 2: mt_sync (Memory decks, SM-2 SRS scheduler, remote sync contract)
+# ------------------------------------------------------------------------------
+add_library(mt_sync STATIC
+    src/sync/srs_scheduler.cpp
+    src/sync/deck_repository.cpp
+    src/sync/puzzle_repository.cpp
+    src/sync/sync_client.cpp
+)
+target_link_libraries(mt_sync PUBLIC mt_core nlohmann_json)
 
 # ------------------------------------------------------------------------------
 # Target 6: mt_tests (Automated CTest verification suite)
