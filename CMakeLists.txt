@@ -20,6 +20,30 @@ add_library(nlohmann_json INTERFACE)
 target_include_directories(nlohmann_json INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
 # ------------------------------------------------------------------------------
+# Third-party: Dear ImGui (Win32 + DirectX 11)
+# ------------------------------------------------------------------------------
+set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+set(IMGUI_CORE_SOURCES
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+)
+add_library(imgui_dx11 STATIC
+    ${IMGUI_CORE_SOURCES}
+    "${IMGUI_DIR}/backends/imgui_impl_win32.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_dx11.cpp"
+)
+target_include_directories(imgui_dx11 PUBLIC
+    "${IMGUI_DIR}"
+    "${IMGUI_DIR}/backends"
+)
+target_link_libraries(imgui_dx11 PUBLIC d3d11 dxgi d3dcompiler)
+if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(imgui_dx11 PRIVATE -Wno-unused-parameter -Wno-missing-field-initializers -Wno-pedantic)
+endif()
+
+# ------------------------------------------------------------------------------
 # Target 1: mt_core (Pure C++20 domain engine: zero UI / zero network / zero OS)
 # ------------------------------------------------------------------------------
 add_library(mt_core STATIC
@@ -92,3 +116,8 @@ if(MINGW)
 endif()
 
 add_test(NAME mt_unit_tests COMMAND mt_tests)
+
+# Capture real hit rectangles without shipping test hooks or opening a graphics device.
+add_library(imgui_headless STATIC ${IMGUI_CORE_SOURCES})
+target_include_directories(imgui_headless PUBLIC "${IMGUI_DIR}")
+target_compile_definitions(imgui_headless PUBLIC IMGUI_ENABLE_TEST_ENGINE)
