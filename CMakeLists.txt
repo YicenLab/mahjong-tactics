@@ -62,16 +62,28 @@ if(WIN32)
 endif()
 
 # ------------------------------------------------------------------------------
+# Target 4: mt_app (Config & AppController coordinator)
+# ------------------------------------------------------------------------------
+add_library(mt_app STATIC
+    src/app/config.cpp
+    src/app/app_controller.cpp
+)
+target_link_libraries(mt_app PUBLIC mt_core mt_sync mt_coach nlohmann_json)
+
+# ------------------------------------------------------------------------------
 # Target 6: mt_tests (Automated CTest verification suite)
 # ------------------------------------------------------------------------------
 enable_testing()
 add_executable(mt_tests
     tests/test_main.cpp
     tests/test_shanten_ukeire.cpp
+    tests/test_shapes_and_notes.cpp
     tests/test_situation_defense.cpp
+    tests/test_coach_and_srs.cpp
+    tests/test_puzzle_bank.cpp
     tests/test_sync_and_rules.cpp
 )
-target_link_libraries(mt_tests PRIVATE mt_sync mt_coach)
+target_link_libraries(mt_tests PRIVATE mt_app)
 target_compile_definitions(mt_tests PRIVATE
     MT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
