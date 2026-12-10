@@ -95,6 +95,42 @@ add_library(mt_app STATIC
 target_link_libraries(mt_app PUBLIC mt_core mt_sync mt_coach nlohmann_json)
 
 # ------------------------------------------------------------------------------
+# Target 5: mahjong_tactics (Cross-platform Dear ImGui GUI; Windows Win32+DX11 entry)
+# ------------------------------------------------------------------------------
+add_executable(mahjong_tactics WIN32
+    src/ui/main.cpp
+    src/ui/theme.cpp
+    src/ui/file_dialog.cpp
+    src/ui/touch_scroll.cpp
+    src/ui/tile_renderer.cpp
+    src/ui/lobby_view.cpp
+    src/ui/beginner_course_view.cpp
+    src/ui/puzzle_bank_view.cpp
+    src/ui/table_view.cpp
+    src/ui/coach_drawer.cpp
+    src/ui/settings_overlay.cpp
+    src/ui/memory_dojo_view.cpp
+    src/ui/tools_views.cpp
+)
+target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11)
+if(WIN32)
+    target_link_libraries(mahjong_tactics PRIVATE dwmapi ole32 uuid shell32)
+endif()
+if(MINGW)
+    target_link_options(mahjong_tactics PRIVATE -municode -static-libgcc -static-libstdc++)
+endif()
+
+# Copy built-in data assets alongside executable for portable deployment
+add_custom_command(TARGET mahjong_tactics POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/data"
+        "$<TARGET_FILE_DIR:mahjong_tactics>/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/config.example.json"
+        "$<TARGET_FILE_DIR:mahjong_tactics>/config.example.json"
+)
+
+# ------------------------------------------------------------------------------
 # Target 6: mt_tests (Automated CTest verification suite)
 # ------------------------------------------------------------------------------
 enable_testing()
@@ -121,3 +157,35 @@ add_test(NAME mt_unit_tests COMMAND mt_tests)
 add_library(imgui_headless STATIC ${IMGUI_CORE_SOURCES})
 target_include_directories(imgui_headless PUBLIC "${IMGUI_DIR}")
 target_compile_definitions(imgui_headless PUBLIC IMGUI_ENABLE_TEST_ENGINE)
+
+add_executable(mt_ui_tests
+    tests/test_main.cpp
+    tests/test_ui_glyphs.cpp
+    tests/test_beginner_course_view.cpp
+    tests/test_mobile_adaptation.cpp
+    src/ui/tools_views.cpp
+    src/ui/settings_overlay.cpp
+    src/ui/file_dialog.cpp
+    src/ui/beginner_course_view.cpp
+    src/ui/memory_dojo_view.cpp
+    src/ui/puzzle_bank_view.cpp
+    src/ui/lobby_view.cpp
+    src/ui/table_view.cpp
+    src/ui/coach_drawer.cpp
+    src/ui/theme.cpp
+    src/ui/touch_scroll.cpp
+    src/ui/tile_renderer.cpp
+)
+target_include_directories(mt_ui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(mt_ui_tests PRIVATE mt_app imgui_headless)
+if(WIN32)
+    target_link_libraries(mt_ui_tests PRIVATE ole32 uuid shell32)
+endif()
+target_compile_definitions(mt_ui_tests PRIVATE
+    MT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+if(MINGW)
+    target_link_options(mt_ui_tests PRIVATE -static-libgcc -static-libstdc++)
+endif()
+
+add_test(NAME mt_ui_glyph_tests COMMAND mt_ui_tests)
