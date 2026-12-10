@@ -47,6 +47,21 @@ add_library(mt_sync STATIC
 target_link_libraries(mt_sync PUBLIC mt_core nlohmann_json)
 
 # ------------------------------------------------------------------------------
+# Target 3: mt_coach (3-tier KnowledgeBase, NoteTableVerifier, Offline & AI Coach)
+# ------------------------------------------------------------------------------
+add_library(mt_coach STATIC
+    src/coach/beginner_course.cpp
+    src/coach/knowledge_base.cpp
+    src/coach/offline_coach.cpp
+    src/coach/prompt_builder.cpp
+    src/coach/ai_coach.cpp
+)
+target_link_libraries(mt_coach PUBLIC mt_core nlohmann_json)
+if(WIN32)
+    target_link_libraries(mt_coach PRIVATE winhttp)
+endif()
+
+# ------------------------------------------------------------------------------
 # Target 6: mt_tests (Automated CTest verification suite)
 # ------------------------------------------------------------------------------
 enable_testing()
@@ -54,8 +69,9 @@ add_executable(mt_tests
     tests/test_main.cpp
     tests/test_shanten_ukeire.cpp
     tests/test_situation_defense.cpp
+    tests/test_sync_and_rules.cpp
 )
-target_link_libraries(mt_tests PRIVATE mt_core)
+target_link_libraries(mt_tests PRIVATE mt_sync mt_coach)
 target_compile_definitions(mt_tests PRIVATE
     MT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
