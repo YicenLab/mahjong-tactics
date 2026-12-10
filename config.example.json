@@ -1,0 +1,27 @@
+{
+  "ruleset_id": "sichuan",
+  "theme_id": "indigo_night",
+  "confirm_before_discard": false,
+  "confirm_before_touch_discard": true,
+  "ui_scale": 1.0,
+  "knowledge": {
+    "mount_mode": "personal_first_with_builtin",
+    "enable_personal_live_override": true,
+    "personal_live_dir": "data/personal_kb",
+    "personal_builtin_dir": "data/personal_kb",
+    "general_builtin_dir": "data/builtin_kb"
+  },
+  "ai": {
+    "base_url": "https://api.deepseek.com/v1",
+    "api_key": "",
+    "model": "deepseek-chat",
+    "temperature": 0.3
+  },
+  "sync": {
+    "enabled": false,
+    "server_url": "",
+    "auth_token": "",
+    "user_id": "local-player"
+  },
+  "userdata_dir": "userdata"
+}
