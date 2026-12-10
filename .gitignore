@@ -1,0 +1,32 @@
+# Build artifacts
+build/
+build-*/
+out/
+cmake-build-*/
+
+# User runtime data & local secrets (API keys, SRS progress)
+userdata/
+config.json
+imgui.ini
+
+# Compiled binaries & objects
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.ilk
+
+# IDE / Editor / OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+compile_commands.json
+.DS_Store
+Thumbs.db
