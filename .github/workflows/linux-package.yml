@@ -1,0 +1,125 @@
+name: Linux x64 portable package (Ubuntu/Debian GNOME)
+
+on:
+  push:
+    branches: [develop]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: linux-package-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl2-dev libgl-dev
+
+      - name: Verify tag matches CMake project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          tag_core="${tag_version%%-*}"
+          cmake_version="$(sed -nE 's/^project\(mahjong_tactics[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n1)"
+          if [ -z "$cmake_version" ]; then
+            echo "Unable to parse project(mahjong_tactics VERSION ...) from CMakeLists.txt" >&2
+            exit 1
+          fi
+          if [ "$tag_core" != "$cmake_version" ]; then
+            echo "Tag version '$tag_version' (core '$tag_core') does not match CMakeLists.txt VERSION '$cmake_version'" >&2
+            exit 1
+          fi
+
+      - name: Configure x64 build
+        run: cmake -S . -B build-ci-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release app and tests
+        run: >-
+          cmake --build build-ci-linux --target mahjong_tactics mt_tests mt_ui_tests -j 4
+
+      - name: Run tests
+        run: ctest --test-dir build-ci-linux --output-on-failure --no-tests=error
+
+      - name: Stage portable package
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="build-ci-linux"
+          package="build-ci-linux/portable"
+          dist="build-ci-linux/dist"
+          rm -rf "$package" "$dist"
+          mkdir -p "$package/licenses" "$dist"
+
+          cp "$build/mahjong_tactics" "$package/"
+          chmod 0755 "$package/mahjong_tactics"
+          cp "$build/config.example.json" README.md "$package/"
+          cp -r "$build/data" "$package/"
+          rm -f "$package/data/fonts"/unicodes-*.txt
+
+          cp third_party/imgui/LICENSE.txt "$package/licenses/Dear-ImGui.txt"
+          cp third_party/nlohmann/LICENSE.MIT "$package/licenses/nlohmann-json.txt"
+          cp data/fonts/OFL.txt "$package/licenses/TacticsSansSC-OFL.txt"
+
+          cat > "$package/install-desktop.sh" << 'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+          mkdir -p "$DESKTOP_DIR"
+          cat > "$DESKTOP_DIR/mahjong-tactics.desktop" << DESKTOP
+          [Desktop Entry]
+          Type=Application
+          Name=雀理破局
+          GenericName=Mahjong Tactics
+          Comment=中国麻将拆搭、牌效精算与博弈进阶训练
+          Exec="$APP_DIR/mahjong_tactics"
+          Path=$APP_DIR
+          Terminal=false
+          Categories=Game;StrategyGame;Education;
+          StartupNotify=true
+          DESKTOP
+          chmod 0644 "$DESKTOP_DIR/mahjong-tactics.desktop"
+          if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
+          fi
+          echo "已安装 GNOME 桌面启动项：$DESKTOP_DIR/mahjong-tactics.desktop"
+          EOF
+          chmod 0755 "$package/install-desktop.sh"
+
+          tar -czf "$dist/mahjong-tactics-linux-x64.tar.gz" -C "$package" .
+          (cd "$dist" && sha256sum mahjong-tactics-linux-x64.tar.gz > mahjong-tactics-linux-x64.tar.gz.sha256)
+
+      - name: Upload portable package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mahjong-tactics-linux-x64
+          path: build-ci-linux/portable/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          tgz="build-ci-linux/dist/mahjong-tactics-linux-x64.tar.gz"
+          sha="build-ci-linux/dist/mahjong-tactics-linux-x64.tar.gz.sha256"
+          if ! gh release upload "$tag" "$tgz" "$sha" --clobber 2>/dev/null; then
+            gh release create "$tag" "$tgz" "$sha" --title "Mahjong Tactics $tag" --generate-notes 2>/dev/null || \
+              gh release upload "$tag" "$tgz" "$sha" --clobber
+          fi
