@@ -28,6 +28,9 @@ IDXGISwapChain* g_pSwapChain = nullptr;
 ID3D11RenderTargetView* g_mainRenderTargetView = nullptr;
 UINT g_ResizeWidth = 0;
 UINT g_ResizeHeight = 0;
+bool g_window_focused = true;
+bool g_os_theme_dirty = false;
+bool g_window_bounds_dirty = false;
 
 void CreateRenderTarget() {
     ID3D11Texture2D* pBackBuffer = nullptr;
@@ -89,6 +92,17 @@ void CleanupDeviceD3D() {
 LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam)) return true;
     switch (msg) {
+        case WM_ACTIVATE:
+            g_window_focused = (LOWORD(wParam) != WA_INACTIVE);
+            return 0;
+        case WM_SETTINGCHANGE:
+            if (lParam == 0 || ::wcscmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) {
+                g_os_theme_dirty = true;
+            }
+            break;
+        case WM_EXITSIZEMOVE:
+            g_window_bounds_dirty = true;
+            return 0;
         case WM_SIZE:
             if (wParam == SIZE_MINIMIZED) return 0;
             g_ResizeWidth = LOWORD(lParam);
@@ -113,6 +127,86 @@ std::filesystem::path get_exe_directory() {
 
 std::filesystem::path g_crash_userdata_dir;
 const mt::AppController* g_crash_app = nullptr;
+
+std::wstring utf8_to_wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int len = ::MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    if (len <= 0) return {};
+    std::wstring out(static_cast<size_t>(len), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), len);
+    return out;
+}
+
+bool detect_windows_dark_mode() {
+    DWORD val = 0;
+    DWORD sz = sizeof(val);
+    const LSTATUS st = ::RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme",
+        RRF_RT_REG_DWORD,
+        nullptr,
+        &val,
+        &sz);
+    if (st == ERROR_SUCCESS) return val == 0;
+    return true;
+}
+
+RECT compute_stealth_window_rect(const mt::StealthConfig& sc, bool use_saved, HWND ref_hwnd = nullptr) {
+    RECT work{0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+    ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int w = std::clamp(sc.window_w, 380, 1600);
+    int h = std::clamp(sc.window_h, 480, 1200);
+    if (use_saved && sc.window_x >= 0 && sc.window_y >= 0) {
+        RECT desired{sc.window_x, sc.window_y, sc.window_x + w, sc.window_y + h};
+        HMONITOR mon = ::MonitorFromRect(&desired, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (mon && ::GetMonitorInfoW(mon, &mi)) work = mi.rcWork;
+        const int max_w = std::max(380, static_cast<int>(work.right - work.left));
+        const int max_h = std::max(480, static_cast<int>(work.bottom - work.top));
+        w = std::min(w, max_w);
+        h = std::min(h, max_h);
+        const int x = std::clamp(sc.window_x, static_cast<int>(work.left), static_cast<int>(work.right) - w);
+        const int y = std::clamp(sc.window_y, static_cast<int>(work.top), static_cast<int>(work.bottom) - h);
+        return RECT{x, y, x + w, y + h};
+    }
+    if (ref_hwnd) {
+        HMONITOR mon = ::MonitorFromWindow(ref_hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (mon && ::GetMonitorInfoW(mon, &mi)) work = mi.rcWork;
+    }
+    const int max_w = std::max(380, static_cast<int>(work.right - work.left) - 24);
+    const int max_h = std::max(480, static_cast<int>(work.bottom - work.top) - 24);
+    w = std::min(w, max_w);
+    h = std::min(h, max_h);
+    const int x = std::max(static_cast<int>(work.left), static_cast<int>(work.right) - w - 24);
+    const int y = std::max(static_cast<int>(work.top), static_cast<int>(work.bottom) - h - 24);
+    return RECT{x, y, x + w, y + h};
+}
+
+std::wstring effective_window_title(const mt::AppConfig& cfg) {
+    if (cfg.theme_id == "stealth") {
+        std::wstring title = utf8_to_wide(cfg.stealth.window_title);
+        return title.empty() ? std::wstring(L"Workspace Notes") : title;
+    }
+    return L"雀理破局 · 牌效精算与博弈进阶";
+}
+
+void save_stealth_window_bounds(HWND hwnd, mt::AppConfig& cfg) {
+    if (cfg.theme_id != "stealth" || !cfg.stealth.remember_window_bounds) return;
+    if (::IsIconic(hwnd) || ::IsZoomed(hwnd)) return;
+    RECT rc{};
+    if (!::GetWindowRect(hwnd, &rc)) return;
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+    if (w < 320 || h < 400) return;
+    cfg.stealth.window_x = rc.left;
+    cfg.stealth.window_y = rc.top;
+    cfg.stealth.window_w = w;
+    cfg.stealth.window_h = h;
+}
 
 void write_crash_log(const std::filesystem::path& userdata_dir, const std::string& msg) {
     std::error_code ec;
@@ -157,6 +251,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     wc.lpszClassName = L"MahjongTacticsWindowClass";
     ::RegisterClassExW(&wc);
 
+    mt::AppController app(exe_dir);
+    app.initialize();
+    app.start_auto_update_check_if_enabled();
+    g_crash_app = &app;
+    g_crash_userdata_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
+
+    bool os_dark = detect_windows_dark_mode();
+    const bool start_stealth = (app.config().theme_id == "stealth");
+
     // Compute real monitor DPI scale so fonts & window size are crisp and never tiny on 125%/150%/200% displays
     int screen_w = ::GetSystemMetrics(SM_CXSCREEN);
     int screen_h = ::GetSystemMetrics(SM_CYSCREEN);
@@ -164,14 +267,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     int init_h = std::min(960, static_cast<int>(screen_h * 0.86));
     int init_x = std::max(20, (screen_w - init_w) / 2);
     int init_y = std::max(20, (screen_h - init_h) / 2);
+    if (start_stealth && app.config().stealth.remember_window_bounds) {
+        const RECT sr = compute_stealth_window_rect(app.config().stealth, true);
+        init_x = sr.left;
+        init_y = sr.top;
+        init_w = sr.right - sr.left;
+        init_h = sr.bottom - sr.top;
+    }
 
-    HWND hwnd = ::CreateWindowW(
-        wc.lpszClassName, L"雀理破局 · 牌效精算与博弈进阶",
+    std::wstring applied_title = effective_window_title(app.config());
+    HWND hwnd = ::CreateWindowExW(
+        start_stealth ? WS_EX_LAYERED : 0,
+        wc.lpszClassName, applied_title.c_str(),
         WS_OVERLAPPEDWINDOW, init_x, init_y, init_w, init_h,
         nullptr, nullptr, wc.hInstance, nullptr);
 
-    // Enable Windows 10/11 dark immersive title bar when supported
-    BOOL use_dark = TRUE;
+    float current_opacity = start_stealth ? std::clamp(app.config().stealth.active_opacity, 0.35f, 1.0f) : 1.0f;
+    BYTE applied_alpha_byte = static_cast<BYTE>(std::clamp(std::lround(current_opacity * 255.0f), 25L, 255L));
+    if (start_stealth) {
+        ::SetLayeredWindowAttributes(hwnd, 0, applied_alpha_byte, LWA_ALPHA);
+    }
+
+    // Enable Windows 10/11 dark/light immersive title bar matching theme before showing window
+    bool last_titlebar_dark = start_stealth
+                                  ? mt::ui::resolve_stealth_is_dark(app.config().stealth, os_dark)
+                                  : (app.config().theme_id != "xuanzhi" && app.config().theme_id != "qinglan");
+    BOOL use_dark = last_titlebar_dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd, 20, &use_dark, sizeof(use_dark));
 
     if (!CreateDeviceD3D(hwnd)) {
@@ -190,17 +311,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // Clean game-style layout; no stray imgui.ini clutter
 
-    mt::AppController app(exe_dir);
-    app.initialize();
-    app.start_auto_update_check_if_enabled();
-    g_crash_app = &app;
-    g_crash_userdata_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
-
     float dpi_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
     if (dpi_scale < 0.75f || dpi_scale > 3.0f) dpi_scale = 1.0f;
     float applied_user_scale = app.config().ui_scale;
     uint64_t applied_kb_gen = app.kb_generation();
 
+    mt::ui::set_system_dark_mode(os_dark);
+    mt::ui::apply_stealth_config(app.config().stealth);
     mt::ui::set_theme(app.config().theme_id);
     mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
     mt::ui::apply_game_theme();
@@ -217,8 +334,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     };
     upload_fonts_and_free_cpu_ram();
 
-    bool last_titlebar_dark = mt::ui::palette().is_dark;
-    {
+    if (mt::ui::palette().is_dark != last_titlebar_dark) {
+        last_titlebar_dark = mt::ui::palette().is_dark;
         BOOL dark_flag = last_titlebar_dark ? TRUE : FALSE;
         DwmSetWindowAttribute(hwnd, 20, &dark_flag, sizeof(dark_flag));
     }
@@ -253,6 +370,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             CreateRenderTarget();
         }
 
+        if (g_os_theme_dirty) {
+            g_os_theme_dirty = false;
+            os_dark = detect_windows_dark_mode();
+            mt::ui::set_system_dark_mode(os_dark);
+            active_anim_frames = 30;
+        }
+        if (g_window_bounds_dirty) {
+            g_window_bounds_dirty = false;
+            save_stealth_window_bounds(hwnd, app.config());
+            if (app.config().theme_id == "stealth" && app.config().stealth.remember_window_bounds) {
+                app.save_config();
+            }
+        }
+
         // Live razor-sharp font rebuild when user changes font scale, moves across DPI monitors, or reloads KB with new glyphs
         float cur_dpi = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
         if (cur_dpi < 0.75f || cur_dpi > 3.0f) cur_dpi = 1.0f;
@@ -283,6 +414,68 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             done = true;
         }
 
+        if (app.request_hide_window) {
+            app.request_hide_window = false;
+            ::ShowWindow(hwnd, SW_MINIMIZE);
+        }
+        if (app.request_compact_stealth_window) {
+            app.request_compact_stealth_window = false;
+            if (::IsZoomed(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+            app.config().stealth.window_w = 540;
+            app.config().stealth.window_h = 720;
+            const RECT sr = compute_stealth_window_rect(app.config().stealth, false, hwnd);
+            ::SetWindowPos(hwnd, nullptr, sr.left, sr.top, sr.right - sr.left, sr.bottom - sr.top,
+                           SWP_NOZORDER | SWP_NOACTIVATE);
+            app.config().stealth.window_x = sr.left;
+            app.config().stealth.window_y = sr.top;
+            app.config().stealth.window_w = sr.right - sr.left;
+            app.config().stealth.window_h = sr.bottom - sr.top;
+            app.save_config();
+            active_anim_frames = 30;
+        }
+
+        const bool is_stealth = (app.config().theme_id == "stealth");
+        const std::wstring desired_title = effective_window_title(app.config());
+        if (desired_title != applied_title) {
+            applied_title = desired_title;
+            ::SetWindowTextW(hwnd, applied_title.c_str());
+        }
+
+        const LONG_PTR ex_style = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (is_stealth) {
+            if ((ex_style & WS_EX_LAYERED) == 0) {
+                ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED);
+                applied_alpha_byte = 0; // Force SetLayeredWindowAttributes sync on entry
+            }
+            POINT pt{};
+            RECT wr{};
+            const bool cursor_inside = ::GetCursorPos(&pt) && ::GetWindowRect(hwnd, &wr) && ::PtInRect(&wr, pt);
+            const auto& sc = app.config().stealth;
+            const bool active = g_window_focused || cursor_inside || !sc.auto_dim_on_unfocus;
+            const float target_opacity = active
+                                             ? std::clamp(sc.active_opacity, 0.35f, 1.0f)
+                                             : std::min(std::clamp(sc.unfocused_opacity, 0.10f, 0.95f),
+                                                        std::clamp(sc.active_opacity, 0.35f, 1.0f));
+            const float dt = std::min(io.DeltaTime, 0.05f);
+            const float diff = target_opacity - current_opacity;
+            if (std::abs(diff) > 0.004f) {
+                current_opacity += diff * (1.0f - std::exp(-12.0f * dt));
+                active_anim_frames = std::max(active_anim_frames, 8);
+            } else {
+                current_opacity = target_opacity;
+            }
+            const BYTE alpha_byte = static_cast<BYTE>(std::clamp(std::lround(current_opacity * 255.0f), 25L, 255L));
+            if (alpha_byte != applied_alpha_byte) {
+                ::SetLayeredWindowAttributes(hwnd, 0, alpha_byte, LWA_ALPHA);
+                applied_alpha_byte = alpha_byte;
+            }
+        } else if ((ex_style & WS_EX_LAYERED) != 0) {
+            current_opacity = 1.0f;
+            applied_alpha_byte = 255;
+            ::SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & ~WS_EX_LAYERED);
+        }
+
         // Keep OS title bar synced when user switches between dark/light themes
         if (mt::ui::palette().is_dark != last_titlebar_dark) {
             last_titlebar_dark = mt::ui::palette().is_dark;
@@ -301,6 +494,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     }
 
     g_crash_app = nullptr;
+    save_stealth_window_bounds(hwnd, app.config());
     app.cancel_ai();
     app.cancel_update();
     app.save_config();

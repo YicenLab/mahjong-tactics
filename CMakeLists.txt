@@ -150,7 +150,7 @@ if(WIN32)
         src/ui/main.cpp
         ${MT_UI_COMMON_SOURCES}
     )
-    target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11 dwmapi ole32 uuid shell32)
+    target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11 dwmapi advapi32 ole32 uuid shell32)
 else()
     add_executable(mahjong_tactics
         src/ui/main_linux.cpp

@@ -9,7 +9,10 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl2.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -43,6 +46,48 @@ void write_crash_log(const std::filesystem::path& userdata_dir, const std::strin
     }
 }
 
+bool detect_linux_dark_mode() {
+    const char* gtk = std::getenv("GTK_THEME");
+    if (gtk && std::strstr(gtk, ":light") != nullptr) return false;
+    return true;
+}
+
+std::string effective_window_title(const mt::AppConfig& cfg) {
+    if (cfg.theme_id == "stealth") {
+        return cfg.stealth.window_title.empty() ? std::string("Workspace Notes") : cfg.stealth.window_title;
+    }
+    return "雀理破局 · 牌效精算与博弈进阶";
+}
+
+void compute_stealth_bounds(const mt::StealthConfig& sc, const SDL_Rect& usable, bool use_saved,
+                            int& out_x, int& out_y, int& out_w, int& out_h) {
+    const int max_w = std::max(380, usable.w - 24);
+    const int max_h = std::max(480, usable.h - 24);
+    out_w = std::min(std::clamp(sc.window_w, 380, 1600), max_w);
+    out_h = std::min(std::clamp(sc.window_h, 480, 1200), max_h);
+    if (use_saved && sc.window_x >= 0 && sc.window_y >= 0) {
+        out_x = std::clamp(sc.window_x, usable.x, usable.x + usable.w - out_w);
+        out_y = std::clamp(sc.window_y, usable.y, usable.y + usable.h - out_h);
+        return;
+    }
+    out_x = std::max(usable.x, usable.x + usable.w - out_w - 24);
+    out_y = std::max(usable.y, usable.y + usable.h - out_h - 24);
+}
+
+void save_stealth_window_bounds(SDL_Window* window, mt::AppConfig& cfg) {
+    if (!window || cfg.theme_id != "stealth" || !cfg.stealth.remember_window_bounds) return;
+    const Uint32 flags = SDL_GetWindowFlags(window);
+    if ((flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) != 0) return;
+    int x = 0, y = 0, w = 0, h = 0;
+    SDL_GetWindowPosition(window, &x, &y);
+    SDL_GetWindowSize(window, &w, &h);
+    if (w < 320 || h < 400) return;
+    cfg.stealth.window_x = x;
+    cfg.stealth.window_y = y;
+    cfg.stealth.window_w = w;
+    cfg.stealth.window_h = h;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -70,12 +115,26 @@ int main(int argc, char** argv) {
         if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
             // Keep initial window comfortable inside GNOME top bar / dock
         }
-        const int init_w = std::clamp(static_cast<int>(usable.w * 0.86f), 420, 1440);
-        const int init_h = std::clamp(static_cast<int>(usable.h * 0.88f), 640, 920);
+
+        mt::AppController app(exe_dir);
+        app.initialize();
+        app.start_auto_update_check_if_enabled();
+        crash_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
+
+        const bool os_dark = detect_linux_dark_mode();
+        const bool start_stealth = (app.config().theme_id == "stealth");
+        int init_x = SDL_WINDOWPOS_CENTERED;
+        int init_y = SDL_WINDOWPOS_CENTERED;
+        int init_w = std::clamp(static_cast<int>(usable.w * 0.86f), 420, 1440);
+        int init_h = std::clamp(static_cast<int>(usable.h * 0.88f), 640, 920);
+        if (start_stealth && app.config().stealth.remember_window_bounds) {
+            compute_stealth_bounds(app.config().stealth, usable, true, init_x, init_y, init_w, init_h);
+        }
+        std::string applied_title = effective_window_title(app.config());
 
         SDL_Window* window = SDL_CreateWindow(
-            "雀理破局 · 牌效精算与博弈进阶",
-            SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+            applied_title.c_str(),
+            init_x, init_y,
             init_w, init_h,
             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (!window) {
@@ -84,6 +143,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         SDL_SetWindowMinimumSize(window, 380, 600);
+        float current_opacity = start_stealth ? std::clamp(app.config().stealth.active_opacity, 0.35f, 1.0f) : 1.0f;
+        float applied_opacity = current_opacity;
+        if (start_stealth) {
+            SDL_SetWindowOpacity(window, current_opacity);
+        }
 
         SDL_GLContext gl_context = SDL_GL_CreateContext(window);
         if (!gl_context) {
@@ -101,14 +165,11 @@ int main(int argc, char** argv) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.IniFilename = nullptr;
 
-        mt::AppController app(exe_dir);
-        app.initialize();
-        app.start_auto_update_check_if_enabled();
-        crash_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
-
         float applied_user_scale = app.config().ui_scale;
         uint64_t applied_kb_gen = app.kb_generation();
 
+        mt::ui::set_system_dark_mode(os_dark);
+        mt::ui::apply_stealth_config(app.config().stealth);
         mt::ui::set_theme(app.config().theme_id);
         mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
         mt::ui::apply_game_theme();
@@ -126,18 +187,32 @@ int main(int argc, char** argv) {
         bool done = false;
         int active_anim_frames = 30;
         const Uint32 window_id = SDL_GetWindowID(window);
+        bool window_focused = true;
+        bool window_hovered = true;
+        bool bounds_dirty = false;
+
+        auto handle_window_event = [&](const SDL_Event& ev) {
+            if (ev.type == SDL_QUIT) done = true;
+            if (ev.type == SDL_WINDOWEVENT && ev.window.windowID == window_id) {
+                switch (ev.window.event) {
+                    case SDL_WINDOWEVENT_CLOSE:        done = true; break;
+                    case SDL_WINDOWEVENT_FOCUS_GAINED: window_focused = true; break;
+                    case SDL_WINDOWEVENT_FOCUS_LOST:   window_focused = false; break;
+                    case SDL_WINDOWEVENT_ENTER:        window_hovered = true; break;
+                    case SDL_WINDOWEVENT_LEAVE:        window_hovered = false; break;
+                    case SDL_WINDOWEVENT_MOVED:
+                    case SDL_WINDOWEVENT_RESIZED:      bounds_dirty = true; break;
+                    default: break;
+                }
+            }
+        };
 
         while (!done) {
             SDL_Event event;
             bool had_event = false;
             while (SDL_PollEvent(&event)) {
                 ImGui_ImplSDL2_ProcessEvent(&event);
-                if (event.type == SDL_QUIT) done = true;
-                if (event.type == SDL_WINDOWEVENT &&
-                    event.window.event == SDL_WINDOWEVENT_CLOSE &&
-                    event.window.windowID == window_id) {
-                    done = true;
-                }
+                handle_window_event(event);
                 had_event = true;
             }
             if (done) break;
@@ -147,18 +222,18 @@ int main(int argc, char** argv) {
             } else if (active_anim_frames <= 0) {
                 if (SDL_WaitEventTimeout(&event, 120) == 1) {
                     ImGui_ImplSDL2_ProcessEvent(&event);
-                    if (event.type == SDL_QUIT) done = true;
-                    if (event.type == SDL_WINDOWEVENT &&
-                        event.window.event == SDL_WINDOWEVENT_CLOSE &&
-                        event.window.windowID == window_id) {
-                        done = true;
-                    }
+                    handle_window_event(event);
                     active_anim_frames = 40;
                 }
             } else {
                 --active_anim_frames;
             }
             if (done) break;
+
+            if (bounds_dirty) {
+                bounds_dirty = false;
+                save_stealth_window_bounds(window, app.config());
+            }
 
             const bool scale_changed = std::abs(app.config().ui_scale - applied_user_scale) > 0.01f;
             bool kb_needs_glyphs = false;
@@ -185,6 +260,59 @@ int main(int argc, char** argv) {
                 done = true;
             }
 
+            if (app.request_hide_window) {
+                app.request_hide_window = false;
+                SDL_MinimizeWindow(window);
+            }
+            if (app.request_compact_stealth_window) {
+                app.request_compact_stealth_window = false;
+                SDL_RestoreWindow(window);
+                SDL_Rect cur_usable = usable;
+                const int disp_idx = SDL_GetWindowDisplayIndex(window);
+                if (disp_idx >= 0) SDL_GetDisplayUsableBounds(disp_idx, &cur_usable);
+                app.config().stealth.window_w = 540;
+                app.config().stealth.window_h = 720;
+                int sx = 0, sy = 0, sw = 0, sh = 0;
+                compute_stealth_bounds(app.config().stealth, cur_usable, false, sx, sy, sw, sh);
+                SDL_SetWindowSize(window, sw, sh);
+                SDL_SetWindowPosition(window, sx, sy);
+                app.config().stealth.window_x = sx;
+                app.config().stealth.window_y = sy;
+                app.config().stealth.window_w = sw;
+                app.config().stealth.window_h = sh;
+                app.save_config();
+                active_anim_frames = 30;
+            }
+
+            const std::string desired_title = effective_window_title(app.config());
+            if (desired_title != applied_title) {
+                applied_title = desired_title;
+                SDL_SetWindowTitle(window, applied_title.c_str());
+            }
+
+            const bool is_stealth = (app.config().theme_id == "stealth");
+            float target_opacity = 1.0f;
+            if (is_stealth) {
+                const auto& sc = app.config().stealth;
+                const bool active = window_focused || window_hovered || !sc.auto_dim_on_unfocus;
+                target_opacity = active
+                                     ? std::clamp(sc.active_opacity, 0.35f, 1.0f)
+                                     : std::min(std::clamp(sc.unfocused_opacity, 0.10f, 0.95f),
+                                                std::clamp(sc.active_opacity, 0.35f, 1.0f));
+            }
+            const float dt = std::min(io.DeltaTime, 0.05f);
+            const float diff = target_opacity - current_opacity;
+            if (std::abs(diff) > 0.004f) {
+                current_opacity += diff * (1.0f - std::exp(-12.0f * dt));
+                active_anim_frames = std::max(active_anim_frames, 8);
+            } else {
+                current_opacity = target_opacity;
+            }
+            if (std::abs(current_opacity - applied_opacity) > 0.005f) {
+                SDL_SetWindowOpacity(window, current_opacity);
+                applied_opacity = current_opacity;
+            }
+
             ImGui::Render();
             glViewport(0, 0,
                        static_cast<int>(io.DisplaySize.x * io.DisplayFramebufferScale.x),
@@ -196,6 +324,7 @@ int main(int argc, char** argv) {
             SDL_GL_SwapWindow(window);
         }
 
+        save_stealth_window_bounds(window, app.config());
         app.cancel_ai();
         app.cancel_update();
         app.save_config();

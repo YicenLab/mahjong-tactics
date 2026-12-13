@@ -7,6 +7,7 @@
 #include "ui/puzzle_bank_view.hpp"
 #include "ui/settings_overlay.hpp"
 #include "ui/table_view.hpp"
+#include "ui/theme.hpp"
 #include "ui/tools_views.hpp"
 #include "ui/touch_scroll.hpp"
 
@@ -39,6 +40,11 @@ inline void handle_global_shortcuts(AppController& app) {
             app.ruleset_picker_open = false;
             app.pause_menu_open = false;
         }
+        return;
+    }
+
+    if (mt::ui::palette().stealth_mode && ImGui::IsKeyPressed(ImGuiKey_F9)) {
+        app.request_hide_window = true;
         return;
     }
 

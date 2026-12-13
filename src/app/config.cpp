@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 namespace mt {
@@ -32,6 +33,42 @@ KbMountMode mount_mode_from_str(const std::string& s) {
     if (s == "personal_only") return KbMountMode::PersonalOnly;
     if (s == "builtin_only") return KbMountMode::BuiltinOnly;
     return KbMountMode::PersonalFirstWithBuiltin;
+}
+
+std::string stealth_tone_to_str(StealthToneMode m) {
+    switch (m) {
+        case StealthToneMode::Auto:  return "auto";
+        case StealthToneMode::Dark:  return "dark";
+        case StealthToneMode::Light: return "light";
+    }
+    return "auto";
+}
+
+StealthToneMode stealth_tone_from_str(const std::string& s) {
+    if (s == "dark") return StealthToneMode::Dark;
+    if (s == "light") return StealthToneMode::Light;
+    return StealthToneMode::Auto;
+}
+
+std::string stealth_tile_style_to_str(StealthTileStyle st) {
+    switch (st) {
+        case StealthTileStyle::MinimalGraphic: return "minimal_graphic";
+        case StealthTileStyle::PlainChinese:   return "plain_chinese";
+    }
+    return "minimal_graphic";
+}
+
+StealthTileStyle stealth_tile_style_from_str(const std::string& s) {
+    if (s == "plain_chinese") return StealthTileStyle::PlainChinese;
+    return StealthTileStyle::MinimalGraphic;
+}
+
+void clamp_stealth_config(StealthConfig& sc) {
+    sc.active_opacity = std::clamp(sc.active_opacity, 0.35f, 1.0f);
+    sc.unfocused_opacity = std::clamp(sc.unfocused_opacity, 0.10f, 0.95f);
+    sc.window_w = std::clamp(sc.window_w, 360, 1600);
+    sc.window_h = std::clamp(sc.window_h, 480, 1200);
+    if (sc.window_title.empty()) sc.window_title = "Workspace Notes";
 }
 
 } // namespace
@@ -105,6 +142,21 @@ bool AppConfig::load_from_file(const std::filesystem::path& file) {
         update.github_repo = u.value("github_repo", update.github_repo);
         if (update.github_repo.empty()) update.github_repo = MT_GITHUB_REPO;
     }
+    if (j.contains("stealth") && j["stealth"].is_object()) {
+        const auto& st = j["stealth"];
+        stealth.tone_mode = stealth_tone_from_str(st.value("tone_mode", stealth_tone_to_str(stealth.tone_mode)));
+        stealth.tile_style = stealth_tile_style_from_str(st.value("tile_style", stealth_tile_style_to_str(stealth.tile_style)));
+        stealth.active_opacity = st.value("active_opacity", stealth.active_opacity);
+        stealth.unfocused_opacity = st.value("unfocused_opacity", stealth.unfocused_opacity);
+        stealth.auto_dim_on_unfocus = st.value("auto_dim_on_unfocus", stealth.auto_dim_on_unfocus);
+        stealth.remember_window_bounds = st.value("remember_window_bounds", stealth.remember_window_bounds);
+        stealth.window_title = st.value("window_title", stealth.window_title);
+        stealth.window_x = st.value("window_x", stealth.window_x);
+        stealth.window_y = st.value("window_y", stealth.window_y);
+        stealth.window_w = st.value("window_w", stealth.window_w);
+        stealth.window_h = st.value("window_h", stealth.window_h);
+    }
+    clamp_stealth_config(stealth);
     return true;
 }
 
@@ -141,6 +193,21 @@ bool AppConfig::save_to_file(const std::filesystem::path& file) const {
     j["update"] = json{
         {"auto_check_on_startup", update.auto_check_on_startup},
         {"github_repo", update.github_repo}
+    };
+    StealthConfig sc = stealth;
+    clamp_stealth_config(sc);
+    j["stealth"] = json{
+        {"tone_mode", stealth_tone_to_str(sc.tone_mode)},
+        {"tile_style", stealth_tile_style_to_str(sc.tile_style)},
+        {"active_opacity", sc.active_opacity},
+        {"unfocused_opacity", sc.unfocused_opacity},
+        {"auto_dim_on_unfocus", sc.auto_dim_on_unfocus},
+        {"remember_window_bounds", sc.remember_window_bounds},
+        {"window_title", sc.window_title},
+        {"window_x", sc.window_x},
+        {"window_y", sc.window_y},
+        {"window_w", sc.window_w},
+        {"window_h", sc.window_h}
     };
 
     std::ofstream ofs(file, std::ios::binary | std::ios::trunc);

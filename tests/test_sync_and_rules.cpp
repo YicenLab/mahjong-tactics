@@ -1,5 +1,6 @@
 #include "test_framework.hpp"
 
+#include "app/config.hpp"
 #include "core/general_ruleset.hpp"
 #include "core/ruleset.hpp"
 #include "core/scenario_generator.hpp"
@@ -10,7 +11,9 @@
 #include "sync/srs_scheduler.hpp"
 #include "sync/sync_client.hpp"
 
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 
 using namespace mt;
 
@@ -348,4 +351,72 @@ MT_TEST(sichuan_swap_three_and_peng_gang_golden_decisions) {
         auto rep = rules.evaluate_meld_decision(sc);
         MT_ASSERT_EQ(static_cast<int>(rep.recommended_action), static_cast<int>(MeldAction::Peng));
     }
+}
+
+MT_TEST(stealth_config_roundtrip_and_defaults) {
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "mt_stealth_cfg_test";
+    std::error_code ec;
+    fs::remove_all(tmp_dir, ec);
+    fs::create_directories(tmp_dir, ec);
+
+    {
+        AppConfig def = AppConfig::make_default(tmp_dir);
+        MT_ASSERT_EQ(static_cast<int>(def.stealth.tone_mode), static_cast<int>(StealthToneMode::Auto));
+        MT_ASSERT_EQ(static_cast<int>(def.stealth.tile_style), static_cast<int>(StealthTileStyle::MinimalGraphic));
+        MT_ASSERT(def.stealth.active_opacity > 0.7f && def.stealth.active_opacity <= 1.0f);
+        MT_ASSERT(def.stealth.unfocused_opacity > 0.1f && def.stealth.unfocused_opacity < 0.5f);
+        MT_ASSERT(def.stealth.auto_dim_on_unfocus);
+        MT_ASSERT(def.stealth.remember_window_bounds);
+        MT_ASSERT_EQ(def.stealth.window_title, std::string("Workspace Notes"));
+    }
+
+    const fs::path cfg_file = tmp_dir / "config.json";
+    {
+        AppConfig cfg = AppConfig::make_default(tmp_dir);
+        cfg.theme_id = "stealth";
+        cfg.stealth.tone_mode = StealthToneMode::Light;
+        cfg.stealth.tile_style = StealthTileStyle::PlainChinese;
+        cfg.stealth.active_opacity = 0.74f;
+        cfg.stealth.unfocused_opacity = 0.22f;
+        cfg.stealth.auto_dim_on_unfocus = false;
+        cfg.stealth.remember_window_bounds = false;
+        cfg.stealth.window_title = "Daily Log";
+        cfg.stealth.window_x = 120;
+        cfg.stealth.window_y = 80;
+        cfg.stealth.window_w = 480;
+        cfg.stealth.window_h = 660;
+        MT_ASSERT(cfg.save_to_file(cfg_file));
+    }
+    {
+        AppConfig loaded = AppConfig::make_default(tmp_dir);
+        MT_ASSERT(loaded.load_from_file(cfg_file));
+        MT_ASSERT_EQ(loaded.theme_id, std::string("stealth"));
+        MT_ASSERT_EQ(static_cast<int>(loaded.stealth.tone_mode), static_cast<int>(StealthToneMode::Light));
+        MT_ASSERT_EQ(static_cast<int>(loaded.stealth.tile_style), static_cast<int>(StealthTileStyle::PlainChinese));
+        MT_ASSERT(std::abs(loaded.stealth.active_opacity - 0.74f) < 0.005f);
+        MT_ASSERT(std::abs(loaded.stealth.unfocused_opacity - 0.22f) < 0.005f);
+        MT_ASSERT(!loaded.stealth.auto_dim_on_unfocus);
+        MT_ASSERT(!loaded.stealth.remember_window_bounds);
+        MT_ASSERT_EQ(loaded.stealth.window_title, std::string("Daily Log"));
+        MT_ASSERT_EQ(loaded.stealth.window_x, 120);
+        MT_ASSERT_EQ(loaded.stealth.window_y, 80);
+        MT_ASSERT_EQ(loaded.stealth.window_w, 480);
+        MT_ASSERT_EQ(loaded.stealth.window_h, 660);
+    }
+
+    // Legacy config without "stealth" key must retain defaults cleanly
+    const fs::path legacy_file = tmp_dir / "legacy.json";
+    {
+        std::ofstream ofs(legacy_file, std::ios::binary);
+        ofs << R"({"ruleset_id":"sichuan","theme_id":"indigo_night"})";
+    }
+    {
+        AppConfig legacy = AppConfig::make_default(tmp_dir);
+        MT_ASSERT(legacy.load_from_file(legacy_file));
+        MT_ASSERT_EQ(static_cast<int>(legacy.stealth.tone_mode), static_cast<int>(StealthToneMode::Auto));
+        MT_ASSERT_EQ(legacy.stealth.window_title, std::string("Workspace Notes"));
+    }
+
+    fs::remove_all(tmp_dir, ec);
 }

@@ -20,6 +20,7 @@ char g_ai_model_buf[128] = "";
 char g_sync_url_buf[256] = "";
 char g_sync_token_buf[256] = "";
 char g_backup_path_buf[512] = "userdata/memory_backup.json";
+char g_stealth_title_buf[128] = "Workspace Notes";
 std::string g_ai_test_status;
 bool g_ai_test_ok = false;
 std::string g_ruleset_picker_notice;
@@ -31,6 +32,7 @@ void sync_buffers_from_config(const AppConfig& cfg) {
     std::snprintf(g_ai_model_buf, sizeof(g_ai_model_buf), "%s", cfg.ai.model.c_str());
     std::snprintf(g_sync_url_buf, sizeof(g_sync_url_buf), "%s", cfg.sync.server_url.c_str());
     std::snprintf(g_sync_token_buf, sizeof(g_sync_token_buf), "%s", cfg.sync.auth_token.c_str());
+    std::snprintf(g_stealth_title_buf, sizeof(g_stealth_title_buf), "%s", cfg.stealth.window_title.c_str());
 }
 
 void save_settings(AppController& app) {
@@ -40,6 +42,7 @@ void save_settings(AppController& app) {
     app.config().ai.model = g_ai_model_buf;
     app.config().sync.server_url = g_sync_url_buf;
     app.config().sync.auth_token = g_sync_token_buf;
+    app.config().stealth.window_title = (g_stealth_title_buf[0] != '\0') ? g_stealth_title_buf : "Workspace Notes";
     app.save_config();
     app.reload_knowledge_base();
     app.settings_open = false;
@@ -297,6 +300,7 @@ void theme_grid(AppController& app, float w) {
             const std::string id = "##theme_pick_" + t.id;
             const auto p = ImGui::GetCursorScreenPos();
             if (accepted_tap(ImGui::InvisibleButton(id.c_str(), ImVec2(sw, sh), ImGuiButtonFlags_EnableNav))) {
+                apply_stealth_config(app.config().stealth);
                 set_theme(t.id);
                 app.config().theme_id = t.id;
                 app.save_config();
@@ -359,6 +363,93 @@ void appearance_tab(AppController& app, float w) {
     heading("外观主题色（实时预览切换）");
     ImGui::Spacing();
     theme_grid(app, w);
+    if (current_theme_id() == "stealth") {
+        const auto& pal = palette();
+        const float d = LayoutContext::current().density;
+        auto& sc = app.config().stealth;
+        ImGui::Dummy(ImVec2(0, 14));
+        heading("摸鱼融合设置");
+        ImGui::Spacing();
+
+        auto option_button = [&](const char* label, bool selected, float max_w) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, selected ? 1.5f : 1.0f);
+            ImGui::PushStyleColor(ImGuiCol_Button, selected ? pal.card_active : pal.card_bg);
+            ImGui::PushStyleColor(ImGuiCol_Text, selected ? pal.ink_primary : pal.ink_secondary);
+            ImGui::PushStyleColor(ImGuiCol_Border, selected ? pal.felt_border_active : pal.hairline);
+            const bool clicked = action(label, max_w);
+            ImGui::PopStyleColor(3);
+            ImGui::PopStyleVar();
+            return clicked;
+        };
+
+        field_label("背景深浅自适应");
+        constexpr std::array<const char*, 3> tone_labels{"自动跟随系统", "深色背景", "浅色背景"};
+        constexpr std::array<StealthToneMode, 3> tone_values{StealthToneMode::Auto, StealthToneMode::Dark, StealthToneMode::Light};
+        for (int i = 0; i < 3; ++i) {
+            const float bw = std::min(w, natural_button_width(tone_labels[i]));
+            if (i > 0) same_line_if_fits(bw, 6.0f);
+            if (option_button(tone_labels[i], sc.tone_mode == tone_values[i], w)) {
+                sc.tone_mode = tone_values[i];
+                apply_stealth_config(sc);
+                app.save_config();
+            }
+        }
+
+        ImGui::Spacing();
+        field_label("牌面显示风格");
+        constexpr std::array<const char*, 2> tile_labels{"低饱和极简", "纯中文文字"};
+        constexpr std::array<StealthTileStyle, 2> tile_values{StealthTileStyle::MinimalGraphic, StealthTileStyle::PlainChinese};
+        for (int i = 0; i < 2; ++i) {
+            const float bw = std::min(w, natural_button_width(tile_labels[i]));
+            if (i > 0) same_line_if_fits(bw, 6.0f);
+            if (option_button(tile_labels[i], sc.tile_style == tile_values[i], w)) {
+                sc.tile_style = tile_values[i];
+                apply_stealth_config(sc);
+                app.save_config();
+            }
+        }
+
+        ImGui::Spacing();
+        field_label("工作时透明度");
+        int active_pct = std::clamp(static_cast<int>(sc.active_opacity * 100.0f + 0.5f), 35, 100);
+        ImGui::SetNextItemWidth(std::min(w, 220.0f * d));
+        if (ImGui::SliderInt("##stealth_active_opacity", &active_pct, 35, 100, "%d%%")) {
+            sc.active_opacity = static_cast<float>(active_pct) / 100.0f;
+            if (sc.unfocused_opacity > sc.active_opacity) sc.unfocused_opacity = sc.active_opacity;
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+
+        bool prev_dim = sc.auto_dim_on_unfocus;
+        checkbox("失焦自动淡隐", "stealth_auto_dim", sc.auto_dim_on_unfocus, w);
+        if (sc.auto_dim_on_unfocus != prev_dim) app.save_config();
+
+        if (sc.auto_dim_on_unfocus) {
+            field_label("失焦透明度");
+            const int max_unfocused = std::min(95, active_pct);
+            int unfocused_pct = std::clamp(static_cast<int>(sc.unfocused_opacity * 100.0f + 0.5f), 10, max_unfocused);
+            ImGui::SetNextItemWidth(std::min(w, 220.0f * d));
+            if (ImGui::SliderInt("##stealth_unfocused_opacity", &unfocused_pct, 10, max_unfocused, "%d%%")) {
+                sc.unfocused_opacity = static_cast<float>(unfocused_pct) / 100.0f;
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+        }
+
+        ImGui::Spacing();
+        field_label("伪装窗口标题");
+        ImGui::SetNextItemWidth(std::min(w, 300.0f * d));
+        if (ImGui::InputText("##stealth_window_title", g_stealth_title_buf, sizeof(g_stealth_title_buf))) {
+            sc.window_title = (g_stealth_title_buf[0] != '\0') ? g_stealth_title_buf : "Workspace Notes";
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+
+        bool prev_bounds = sc.remember_window_bounds;
+        checkbox("启动记忆小窗位置与尺寸", "stealth_remember_bounds", sc.remember_window_bounds, w);
+        if (sc.remember_window_bounds != prev_bounds) app.save_config();
+        if (action("贴靠角落小窗", w)) {
+            app.request_compact_stealth_window = true;
+        }
+        field_label("提示：在摸鱼主题下按 F9 可一键最小化隐身。");
+    }
     ImGui::Dummy(ImVec2(0, 14));
     heading("字体与界面缩放（已自动适配系统 DPI）");
     ImGui::Spacing();

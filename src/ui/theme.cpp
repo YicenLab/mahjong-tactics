@@ -19,6 +19,140 @@ ImVec4 hex(uint32_t rgb, float a = 1.0f) {
         a);
 }
 
+bool g_system_dark_mode = true;
+mt::StealthConfig g_stealth_cfg;
+
+TileVisualStyle resolve_stealth_tile_style(const mt::StealthConfig& cfg) {
+    return cfg.tile_style == mt::StealthTileStyle::PlainChinese
+               ? TileVisualStyle::StealthChinese
+               : TileVisualStyle::StealthMinimal;
+}
+
+Palette build_stealth_dark_palette(TileVisualStyle style) {
+    Palette p;
+    p.is_dark            = true;
+    p.stealth_mode       = true;
+    p.tile_style         = style;
+    p.floating_island_stage = false;
+
+    p.felt_bg            = hex(0x1E1E1E);
+    p.felt_inner         = hex(0x222222, 0.96f);
+    p.felt_card_bg       = hex(0x252526, 0.96f);
+    p.felt_card_hover    = hex(0x2D2D30);
+    p.felt_card_active   = hex(0x333337);
+    p.felt_hud_bg        = hex(0x252526, 0.88f);
+    p.felt_hud_hover     = hex(0x323236, 0.95f);
+    p.felt_border        = hex(0x454549, 0.55f);
+    p.felt_border_active = hex(0x6D7885, 0.80f);
+    p.felt_text_main     = hex(0xCCCCCC);
+    p.felt_text_muted    = hex(0x8E9299);
+
+    p.drawer_bg          = hex(0x1E1E1E, 0.98f);
+    p.rail_bg            = hex(0x181818);
+    p.card_bg            = hex(0x252526);
+    p.card_hover         = hex(0x2E2E32);
+    p.card_active        = hex(0x37373D);
+    p.overlay_scrim      = hex(0x101012, 0.72f);
+    p.hairline           = hex(0x3E3E42, 0.65f);
+    p.ink_primary        = hex(0xCCCCCC);
+    p.ink_secondary      = hex(0x8E9299);
+
+    p.accent_primary     = hex(0x5A6673);
+    p.accent_hover       = hex(0x6B7887);
+    p.accent_active      = hex(0x4C5763);
+    p.accent_ink         = hex(0xECEEF2);
+
+    p.tile_back_rim      = hex(0x252526);
+    p.tile_face          = hex(0x252526);
+    p.tile_face_dim      = hex(0x1E1E20);
+    p.tile_base_3d       = hex(0x252526);
+    p.tile_shadow        = hex(0x000000, 0.00f);
+    p.tile_border        = hex(0x46464A, 0.90f);
+    p.tile_ink_dark      = hex(0xB8B8BC);
+    p.tile_ink_red       = hex(0xB08282);
+    p.tile_ink_green     = hex(0x7E9C8B);
+    p.tile_ink_navy      = hex(0x7F93A8);
+    p.tile_ink_highlight = hex(0x252526);
+
+    p.sem_optimal        = hex(0x6C9A7F);
+    p.sem_optimal_bg     = hex(0x202C25);
+    p.sem_acceptable     = hex(0x738CA6);
+    p.sem_accept_bg      = hex(0x212932);
+    p.sem_flaw           = hex(0xA69168);
+    p.sem_flaw_bg        = hex(0x2D281E);
+    p.sem_danger         = hex(0xAD7373);
+    p.sem_danger_bg      = hex(0x2E2020);
+    p.kb_personal        = hex(0xA69168);
+    p.kb_general         = hex(0x738CA6);
+    return p;
+}
+
+Palette build_stealth_light_palette(TileVisualStyle style) {
+    Palette p;
+    p.is_dark            = false;
+    p.stealth_mode       = true;
+    p.tile_style         = style;
+    p.floating_island_stage = false;
+
+    p.felt_bg            = hex(0xF7F7F7);
+    p.felt_inner         = hex(0xF0F0F0, 0.96f);
+    p.felt_card_bg       = hex(0xFFFFFF, 0.98f);
+    p.felt_card_hover    = hex(0xF3F4F6);
+    p.felt_card_active   = hex(0xE8EAEF);
+    p.felt_hud_bg        = hex(0xEFEFEF, 0.90f);
+    p.felt_hud_hover     = hex(0xE4E6EA, 0.96f);
+    p.felt_border        = hex(0xC8CCD2, 0.85f);
+    p.felt_border_active = hex(0x7B8490, 0.85f);
+    p.felt_text_main     = hex(0x2E3136);
+    p.felt_text_muted    = hex(0x6D727B);
+
+    p.drawer_bg          = hex(0xFAFAFA, 0.99f);
+    p.rail_bg            = hex(0xF2F2F2);
+    p.card_bg            = hex(0xF3F4F6);
+    p.card_hover         = hex(0xE9EBEF);
+    p.card_active        = hex(0xDFE2E8);
+    p.overlay_scrim      = hex(0x202226, 0.36f);
+    p.hairline           = hex(0xD2D5DC, 0.80f);
+    p.ink_primary        = hex(0x2E3136);
+    p.ink_secondary      = hex(0x6D727B);
+
+    p.accent_primary     = hex(0x5F6975);
+    p.accent_hover       = hex(0x505964);
+    p.accent_active      = hex(0x434B54);
+    p.accent_ink         = hex(0xFAFAFA);
+
+    p.tile_back_rim      = hex(0xFAFAFA);
+    p.tile_face          = hex(0xFAFAFA);
+    p.tile_face_dim      = hex(0xECEEF1);
+    p.tile_base_3d       = hex(0xFAFAFA);
+    p.tile_shadow        = hex(0x000000, 0.00f);
+    p.tile_border        = hex(0xCFCFD4, 0.95f);
+    p.tile_ink_dark      = hex(0x45474C);
+    p.tile_ink_red       = hex(0x996B6B);
+    p.tile_ink_green     = hex(0x5E7D6B);
+    p.tile_ink_navy      = hex(0x5B7087);
+    p.tile_ink_highlight = hex(0xFAFAFA);
+
+    p.sem_optimal        = hex(0x4E785F);
+    p.sem_optimal_bg     = hex(0xEAF0EC);
+    p.sem_acceptable     = hex(0x506B87);
+    p.sem_accept_bg      = hex(0xEAEFF4);
+    p.sem_flaw           = hex(0x8A754A);
+    p.sem_flaw_bg        = hex(0xF3EFE6);
+    p.sem_danger         = hex(0x965858);
+    p.sem_danger_bg      = hex(0xF4EAEA);
+    p.kb_personal        = hex(0x8A754A);
+    p.kb_general         = hex(0x506B87);
+    return p;
+}
+
+Palette build_stealth_palette() {
+    const TileVisualStyle style = resolve_stealth_tile_style(g_stealth_cfg);
+    return resolve_stealth_is_dark(g_stealth_cfg, g_system_dark_mode)
+               ? build_stealth_dark_palette(style)
+               : build_stealth_light_palette(style);
+}
+
 std::vector<ThemePreset> build_presets() {
     std::vector<ThemePreset> list;
 
@@ -395,10 +529,13 @@ std::vector<ThemePreset> build_presets() {
         list.push_back({"dusk_violet", "幕紫烟霞", "Winc 暮紫浮岛灰蓝 · 紫韵焦点 · 柔和对比", p});
     }
 
+    // 8. 潜影隐墨 (Stealth Adaptive): Auto-adapts to dark/light host backdrop with low-contrast minimal or plain-Chinese tiles
+    list.push_back({"stealth", "潜影隐墨", "自适应深浅背景 · 半透明隐身 · 低饱和/纯中文牌面", build_stealth_palette()});
+
     return list;
 }
 
-const std::vector<ThemePreset>& presets_storage() {
+std::vector<ThemePreset>& presets_storage() {
     static std::vector<ThemePreset> s = build_presets();
     return s;
 }
@@ -408,6 +545,20 @@ Palette g_palette = presets_storage().front().palette;
 Fonts g_fonts;
 float g_ui_scale = 1.0f;
 
+void refresh_stealth_preset() {
+    const Palette stealth_pal = build_stealth_palette();
+    for (auto& preset : presets_storage()) {
+        if (preset.id == "stealth") {
+            preset.palette = stealth_pal;
+            break;
+        }
+    }
+    if (g_active_theme_id == "stealth") {
+        g_palette = stealth_pal;
+        apply_game_theme();
+    }
+}
+
 } // namespace
 
 const Palette& palette() { return g_palette; }
@@ -416,7 +567,32 @@ const std::vector<ThemePreset>& list_themes() { return presets_storage(); }
 Fonts& fonts() { return g_fonts; }
 float ui_scale() { return g_ui_scale; }
 
+bool resolve_stealth_is_dark(const mt::StealthConfig& cfg, bool system_dark) {
+    switch (cfg.tone_mode) {
+        case mt::StealthToneMode::Dark:  return true;
+        case mt::StealthToneMode::Light: return false;
+        case mt::StealthToneMode::Auto:  return system_dark;
+    }
+    return system_dark;
+}
+
+void set_system_dark_mode(bool is_dark) {
+    if (g_system_dark_mode == is_dark) return;
+    g_system_dark_mode = is_dark;
+    refresh_stealth_preset();
+}
+
+void apply_stealth_config(const mt::StealthConfig& cfg) {
+    g_stealth_cfg = cfg;
+    refresh_stealth_preset();
+}
+
 void set_theme(const std::string& theme_id) {
+    if (theme_id == "stealth") {
+        g_active_theme_id = "stealth";
+        refresh_stealth_preset();
+        return;
+    }
     for (const auto& preset : presets_storage()) {
         if (preset.id == theme_id) {
             g_active_theme_id = preset.id;
@@ -432,6 +608,7 @@ void set_theme(const std::string& theme_id) {
 }
 
 void apply_game_theme() {
+    if (ImGui::GetCurrentContext() == nullptr) return;
     ImGuiStyle& st = ImGui::GetStyle();
     const auto& p = g_palette;
     float s = std::clamp(g_ui_scale, 0.90f, 1.50f);
@@ -444,16 +621,16 @@ void apply_game_theme() {
     st.GrabMinSize = 10.0f * s;
 
     st.WindowRounding = 0.0f;
-    st.ChildRounding = 12.0f;
-    st.FrameRounding = 8.0f;
-    st.PopupRounding = 12.0f;
-    st.ScrollbarRounding = 8.0f;
-    st.GrabRounding = 8.0f;
-    st.TabRounding = 8.0f;
+    st.ChildRounding = p.stealth_mode ? 6.0f : 12.0f;
+    st.FrameRounding = p.stealth_mode ? 4.0f : 8.0f;
+    st.PopupRounding = p.stealth_mode ? 6.0f : 12.0f;
+    st.ScrollbarRounding = p.stealth_mode ? 4.0f : 8.0f;
+    st.GrabRounding = p.stealth_mode ? 4.0f : 8.0f;
+    st.TabRounding = p.stealth_mode ? 4.0f : 8.0f;
 
     st.WindowBorderSize = 0.0f;
     st.ChildBorderSize = 0.0f;
-    st.FrameBorderSize = p.is_dark ? 0.0f : 1.0f;
+    st.FrameBorderSize = (p.stealth_mode || !p.is_dark) ? 1.0f : 0.0f;
     st.PopupBorderSize = 1.0f;
 
     ImVec4* c = st.Colors;

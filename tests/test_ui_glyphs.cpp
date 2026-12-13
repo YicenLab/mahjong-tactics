@@ -128,8 +128,8 @@ MT_TEST(ui_font_atlas_zero_missing_glyphs_across_all_sources_and_kb) {
 
     // Verify display & tile fonts cover every glyph they render
     assert_utf8_covered(f.display, "display", "雀 理 破 局");
-    assert_utf8_covered(f.tile_large, "tile_large", "一二三四五六七八九万");
-    assert_utf8_covered(f.tile_mini, "tile_mini", "一二三四五六七八九万缺");
+    assert_utf8_covered(f.tile_large, "tile_large", "一二三四五六七八九万筒条缺");
+    assert_utf8_covered(f.tile_mini, "tile_mini", "一二三四五六七八九万筒条缺");
 
     // Verify ZERO missing glyphs across ALL src/**/*.{cpp,hpp}, data/**/*.md, and data/puzzles/**/*.json on ALL 4 UI text fonts!
     auto src_cps = collect_non_ascii_codepoints(src_root, {".cpp", ".hpp"});
@@ -232,6 +232,43 @@ MT_TEST(ui_mobile_bundled_chinese_faces_fit_4096_texture_budget) {
             }
         }
         assert_utf8_covered(f.display, "mobile display", "雀 理 破 局");
-        assert_utf8_covered(f.tile_mini, "mobile tiles", "一二三四五六七八九万缺");
+        assert_utf8_covered(f.tile_mini, "mobile tiles", "一二三四五六七八九万筒条缺");
     }
+}
+
+MT_TEST(stealth_theme_adapts_dark_light_and_tile_styles) {
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+
+    mt::StealthConfig cfg;
+    cfg.tone_mode = mt::StealthToneMode::Auto;
+    cfg.tile_style = mt::StealthTileStyle::MinimalGraphic;
+
+    mt::ui::set_system_dark_mode(true);
+    mt::ui::apply_stealth_config(cfg);
+    mt::ui::set_theme("stealth");
+    MT_ASSERT_EQ(mt::ui::current_theme_id(), std::string("stealth"));
+    MT_ASSERT(mt::ui::palette().stealth_mode);
+    MT_ASSERT(mt::ui::palette().is_dark);
+    MT_ASSERT_EQ(static_cast<int>(mt::ui::palette().tile_style), static_cast<int>(mt::ui::TileVisualStyle::StealthMinimal));
+
+    // Switching OS dark mode updates stealth palette live under Auto mode
+    mt::ui::set_system_dark_mode(false);
+    MT_ASSERT(!mt::ui::palette().is_dark);
+
+    // Explicit Dark/Light override ignores system dark mode
+    cfg.tone_mode = mt::StealthToneMode::Dark;
+    cfg.tile_style = mt::StealthTileStyle::PlainChinese;
+    mt::ui::apply_stealth_config(cfg);
+    MT_ASSERT(mt::ui::palette().is_dark);
+    MT_ASSERT_EQ(static_cast<int>(mt::ui::palette().tile_style), static_cast<int>(mt::ui::TileVisualStyle::StealthChinese));
+
+    cfg.tone_mode = mt::StealthToneMode::Light;
+    mt::ui::apply_stealth_config(cfg);
+    MT_ASSERT(!mt::ui::palette().is_dark);
+
+    // Restore default theme for subsequent tests
+    mt::ui::set_theme("indigo_night");
+    MT_ASSERT(!mt::ui::palette().stealth_mode);
+    ImGui::DestroyContext(ctx);
 }

@@ -1,11 +1,19 @@
 #pragma once
 
+#include "app/config.hpp"
+
 #include <imgui.h>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 namespace mt::ui {
+
+enum class TileVisualStyle : uint8_t {
+    Porcelain = 0,
+    StealthMinimal = 1,
+    StealthChinese = 2
+};
 
 // Complete semantic color token system (impeccable colorize & craft-floor compliant).
 // Zero hardcoded surface colors in views; both dark and light worlds are independently composed.
@@ -71,6 +79,8 @@ struct Palette {
 
     // Floating-Island Stage Backdrop (used by Winc-inspired dark themes)
     bool floating_island_stage = false;
+    bool stealth_mode          = false;
+    TileVisualStyle tile_style = TileVisualStyle::Porcelain;
     ImVec4 stage_frame_bg      = ImVec4(0.063f, 0.067f, 0.078f, 1.0f);
     ImVec4 stage_grad_top      = ImVec4(0.110f, 0.125f, 0.161f, 1.0f);
     ImVec4 stage_grad_bottom   = ImVec4(0.078f, 0.090f, 0.114f, 1.0f);
@@ -105,6 +115,9 @@ const Palette& palette();
 const std::string& current_theme_id();
 const std::vector<ThemePreset>& list_themes();
 void set_theme(const std::string& theme_id);
+void set_system_dark_mode(bool is_dark);
+void apply_stealth_config(const mt::StealthConfig& cfg);
+bool resolve_stealth_is_dark(const mt::StealthConfig& cfg, bool system_dark);
 
 Fonts& fonts();
 float ui_scale();

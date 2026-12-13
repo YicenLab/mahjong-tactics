@@ -187,31 +187,44 @@ float centered_text(const char* text, ImFont* f, ImVec4 ink, float center, float
 float draw_hero(AppController& app, float center, float room, float y, float s) {
     const auto& pal = palette();
     const float tap = LayoutContext::current().min_tap_target();
-    y = centered_text("雀 理 破 局", font_or_default(fonts().display), pal.felt_text_main, center, y, room);
+    if (pal.stealth_mode) {
+        y = centered_text("策略练习", font_or_default(fonts().heading), pal.felt_text_main, center, y, room);
+    } else {
+        y = centered_text("雀 理 破 局", font_or_default(fonts().display), pal.felt_text_main, center, y, room);
+    }
     ImFont* body = font_or_default(fonts().body);
     const auto name = app.active_ruleset() ? app.active_ruleset()->display_name() : std::string("四川麻将");
-    const std::string sub = name + "  ·  牌效精算与博弈进阶";
+    const std::string sub = pal.stealth_mode ? (name + " · 练习模式") : (name + "  ·  牌效精算与博弈进阶");
     if (measure(body, sub.c_str()).x <= room) {
         y = centered_text(sub.c_str(), body, pal.felt_text_muted, center, y + 8.0f, room);
     } else {
         y = centered_text(name.c_str(), body, pal.felt_text_muted, center, y + 8.0f, room);
-        y = centered_text("牌效精算与博弈进阶", body, pal.felt_text_muted, center, y + 2.0f, room);
+        y = centered_text(pal.stealth_mode ? "练习模式" : "牌效精算与博弈进阶", body, pal.felt_text_muted, center, y + 2.0f, room);
     }
     y += 15.0f;
     const float w = std::min(320.0f * s, room), h = std::max(56.0f * s, tap);
     ImGui::SetCursorPos(ImVec2(center - w * 0.5f, y));
     ImGui::PushFont(font_or_default(fonts().heading));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accent_active);
-    ImGui::PushStyleColor(ImGuiCol_Text, pal.accent_ink);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, pal.stealth_mode ? 6.0f : 12.0f);
+    if (pal.stealth_mode) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Button, pal.felt_card_bg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.felt_card_hover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.felt_card_active);
+        ImGui::PushStyleColor(ImGuiCol_Text, pal.felt_text_main);
+        ImGui::PushStyleColor(ImGuiCol_Border, pal.felt_border_active);
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accent_active);
+        ImGui::PushStyleColor(ImGuiCol_Text, pal.accent_ink);
+    }
     if (accepted_tap(ImGui::Button("开始实战练习", ImVec2(w, h)))) {
         app.start_drill(DrillMode::RandomMatch, PhaseFilter::Any, false);
     }
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    ImGui::PopStyleColor(4);
-    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(pal.stealth_mode ? 5 : 4);
+    ImGui::PopStyleVar(pal.stealth_mode ? 2 : 1);
     ImGui::PopFont();
     y += h + 14.0f;
 
@@ -563,7 +576,7 @@ void render_lobby_view(AppController& app) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (pal.floating_island_stage) {
         draw_stage_backdrop(dl, origin, avail, 14.0f, 16.0f);
-    } else {
+    } else if (!pal.stealth_mode) {
         ImVec4 frame = pal.felt_border;
         frame.w *= 0.65f;
         dl->AddRect(ImVec2(origin.x + 20, origin.y + 20), ImVec2(origin.x + avail.x - 4, origin.y + avail.y - 4),

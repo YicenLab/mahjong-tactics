@@ -27,5 +27,18 @@
     "auto_check_on_startup": true,
     "github_repo": "YicenLab/mahjong-tactics"
   },
+  "stealth": {
+    "tone_mode": "auto",
+    "tile_style": "minimal_graphic",
+    "active_opacity": 0.82,
+    "unfocused_opacity": 0.28,
+    "auto_dim_on_unfocus": true,
+    "remember_window_bounds": true,
+    "window_title": "Workspace Notes",
+    "window_x": -1,
+    "window_y": -1,
+    "window_w": 540,
+    "window_h": 720
+  },
   "userdata_dir": "userdata"
 }

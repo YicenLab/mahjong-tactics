@@ -996,3 +996,36 @@ MT_TEST(narrow_fullscreen_review_has_fixed_return_to_question_for_mouse_and_touc
 }
 
 MT_TEST(mobile_ui_desktop_mouse_regression) { matrix(views[5]); }
+
+MT_TEST(stealth_theme_layout_and_tiles_without_overflow) {
+    for (const auto& view : {views[1], views[5]}) {
+        for (const auto tile_style : {StealthTileStyle::MinimalGraphic, StealthTileStyle::PlainChinese}) {
+            Screen s(view);
+            s.app.config().theme_id = "stealth";
+            s.app.config().stealth.tone_mode = StealthToneMode::Auto;
+            s.app.config().stealth.tile_style = tile_style;
+            ui::set_system_dark_mode(tile_style == StealthTileStyle::MinimalGraphic);
+            ui::apply_stealth_config(s.app.config().stealth);
+            ui::set_theme("stealth");
+
+            s.run("StealthLobby", [&] {
+                s.app.set_scene(AppScene::HomeLobby);
+                s.inspect("##lobby_scroll");
+            });
+            s.run("StealthMatchTable", [&] {
+                s.app.start_drill(DrillMode::RandomMatch, PhaseFilter::Any, false);
+                s.inspect("##table_stage");
+            });
+            s.run("StealthSettings", [&] {
+                s.app.set_scene(AppScene::HomeLobby);
+                s.settle();
+                s.click("##lobby_settings");
+                s.require(s.app.settings_open, "settings did not open in stealth theme");
+                s.inspect("##settings_content");
+                s.item("##stealth_window_title", "##settings_content");
+            });
+            s.finish();
+        }
+    }
+    ui::set_theme("indigo_night");
+}

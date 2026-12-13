@@ -18,6 +18,31 @@ struct UpdateConfig {
     std::string github_repo = MT_GITHUB_REPO;
 };
 
+enum class StealthToneMode : uint8_t {
+    Auto = 0,
+    Dark = 1,
+    Light = 2
+};
+
+enum class StealthTileStyle : uint8_t {
+    MinimalGraphic = 0,
+    PlainChinese = 1
+};
+
+struct StealthConfig {
+    StealthToneMode tone_mode = StealthToneMode::Auto;
+    StealthTileStyle tile_style = StealthTileStyle::MinimalGraphic;
+    float active_opacity = 0.82f;
+    float unfocused_opacity = 0.28f;
+    bool auto_dim_on_unfocus = true;
+    bool remember_window_bounds = true;
+    std::string window_title = "Workspace Notes";
+    int window_x = -1;
+    int window_y = -1;
+    int window_w = 540;
+    int window_h = 720;
+};
+
 struct AppConfig {
     std::string ruleset_id = "sichuan";
     std::string theme_id = "indigo_night";
@@ -32,6 +57,7 @@ struct AppConfig {
     AiConfig ai;
     SyncEndpointConfig sync;
     UpdateConfig update;
+    StealthConfig stealth;
     std::string userdata_dir = "userdata";
 
     static AppConfig make_default(const std::filesystem::path& base_dir);

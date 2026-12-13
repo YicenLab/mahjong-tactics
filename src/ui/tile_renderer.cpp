@@ -248,6 +248,31 @@ void draw_tiao_face(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int rank, ImU32 highli
     }
 }
 
+void draw_stealth_chinese_face(ImDrawList* dl, ImVec2 p0, ImVec2 p1, Suit suit, int rank, bool mini) {
+    static constexpr const char* kCnNum[9] = {"一", "二", "三", "四", "五", "六", "七", "八", "九"};
+    ImFont* f = mini ? fonts().tile_mini : fonts().tile_large;
+    if (!f) f = ImGui::GetFont();
+    const float w = p1.x - p0.x;
+    const float h = p1.y - p0.y;
+    const float fs_num = mini ? std::clamp(w * 0.44f, 11.0f, 15.0f) : std::clamp(w * 0.43f, 18.0f, 25.0f);
+    const float fs_suit = mini ? std::clamp(w * 0.42f, 11.0f, 14.0f) : std::clamp(w * 0.40f, 17.0f, 23.0f);
+
+    const char* num_str = kCnNum[std::clamp(rank - 1, 0, 8)];
+    const char* suit_str = (suit == Suit::Wan) ? "万" : (suit == Suit::Tong ? "筒" : "条");
+    const ImVec2 ns = f->CalcTextSizeA(fs_num, FLT_MAX, 0.0f, num_str);
+    const ImVec2 ss = f->CalcTextSizeA(fs_suit, FLT_MAX, 0.0f, suit_str);
+
+    const auto& pal = palette();
+    const ImU32 ink_num = ImGui::ColorConvertFloat4ToU32(pal.tile_ink_dark);
+    const ImVec4 suit_vec = (suit == Suit::Wan) ? pal.tile_ink_red
+                          : (suit == Suit::Tong ? pal.tile_ink_navy : pal.tile_ink_green);
+    const ImU32 ink_suit = ImGui::ColorConvertFloat4ToU32(suit_vec);
+
+    const float cx = (p0.x + p1.x) * 0.5f;
+    dl->AddText(f, fs_num, ImVec2(cx - ns.x * 0.5f, p0.y + h * 0.12f), ink_num, num_str);
+    dl->AddText(f, fs_suit, ImVec2(cx - ss.x * 0.5f, p0.y + h * 0.50f), ink_suit, suit_str);
+}
+
 } // namespace
 
 bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOptions& opts, bool* out_hovered) {
@@ -275,26 +300,29 @@ bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOption
     cur += (target_lift - cur) * (1.0f - std::exp(-18.0f * dt));
     if (std::abs(cur - target_lift) < 0.005f) cur = target_lift;
 
-    float lift_px = cur * (opts.height * 0.12f);
+    const auto& pal = palette();
+    const bool stealth = pal.stealth_mode;
+    float lift_px = cur * (opts.height * (stealth ? 0.04f : 0.12f));
     ImVec2 p0(pos.x, pos.y - lift_px);
     ImVec2 p1(pos.x + opts.width, pos.y + opts.height - lift_px);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float rad = std::clamp(opts.width * 0.12f, 4.0f, 8.0f);
-    float depth = std::clamp(opts.height * 0.075f, 3.0f, 6.0f);
+    float rad = stealth ? std::clamp(opts.width * 0.08f, 3.0f, 5.0f) : std::clamp(opts.width * 0.12f, 4.0f, 8.0f);
+    float depth = stealth ? 0.0f : std::clamp(opts.height * 0.075f, 3.0f, 6.0f);
 
-    // Soft cast shadow with offset (per impeccable craft-floor)
-    const auto& pal = palette();
-    dl->AddRectFilled(
-        ImVec2(p0.x + 2.0f, p0.y + 4.0f + lift_px * 0.45f),
-        ImVec2(p1.x + 3.0f, p1.y + 5.0f + lift_px * 0.45f),
-        ImGui::ColorConvertFloat4ToU32(pal.tile_shadow), rad + 1.0f);
+    if (!stealth) {
+        // Soft cast shadow with offset (per impeccable craft-floor)
+        dl->AddRectFilled(
+            ImVec2(p0.x + 2.0f, p0.y + 4.0f + lift_px * 0.45f),
+            ImVec2(p1.x + 3.0f, p1.y + 5.0f + lift_px * 0.45f),
+            ImGui::ColorConvertFloat4ToU32(pal.tile_shadow), rad + 1.0f);
 
-    // Theme-coordinated tile back rim + 3D base thickness
-    dl->AddRectFilled(ImVec2(p0.x, p0.y - 2.0f), ImVec2(p1.x, p1.y),
-                      ImGui::ColorConvertFloat4ToU32(pal.tile_back_rim), rad);
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.tile_base_3d), rad);
-    // Porcelain/ivory main face
+        // Theme-coordinated tile back rim + 3D base thickness
+        dl->AddRectFilled(ImVec2(p0.x, p0.y - 2.0f), ImVec2(p1.x, p1.y),
+                          ImGui::ColorConvertFloat4ToU32(pal.tile_back_rim), rad);
+        dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.tile_base_3d), rad);
+    }
+    // Porcelain/ivory or flat stealth main face
     ImVec2 face1(p1.x, p1.y - depth);
     ImU32 face_col = ImGui::ColorConvertFloat4ToU32(opts.dimmed ? pal.tile_face_dim : pal.tile_face);
     dl->AddRectFilled(p0, face1, face_col, rad);
@@ -319,14 +347,26 @@ bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOption
         bool mini = (opts.width < 42.0f);
         const ImU32 hi_col = ImGui::ColorConvertFloat4ToU32(
             (dark_face && opts.dimmed) ? pal.tile_face_dim : pal.tile_ink_highlight);
-        if (s == Suit::Wan) draw_wan_face(dl, fp0, fp1, r, mini);
-        else if (s == Suit::Tong) draw_tong_face(dl, fp0, fp1, r, hi_col);
-        else if (s == Suit::Tiao) draw_tiao_face(dl, fp0, fp1, r, hi_col);
+        if (pal.tile_style == TileVisualStyle::StealthChinese) {
+            draw_stealth_chinese_face(dl, fp0, fp1, s, r, mini);
+        } else {
+            if (s == Suit::Wan) draw_wan_face(dl, fp0, fp1, r, mini);
+            else if (s == Suit::Tong) draw_tong_face(dl, fp0, fp1, r, hi_col);
+            else if (s == Suit::Tiao) draw_tiao_face(dl, fp0, fp1, r, hi_col);
+        }
     }
 
     // Subtle overlay on tsumogiri (摸切) river tiles so hand-cut vs draw-cut reads at a glance
     if (opts.is_tsumogiri) {
-        if (dark_face) {
+        if (stealth) {
+            ImVec4 wash = pal.ink_secondary;
+            wash.w = pal.is_dark ? 0.14f : 0.10f;
+            ImVec4 bar = pal.ink_secondary;
+            bar.w = 0.55f;
+            dl->AddRectFilled(p0, face1, ImGui::ColorConvertFloat4ToU32(wash), rad);
+            dl->AddRectFilled(ImVec2(p0.x + 2.0f, face1.y - 2.0f), ImVec2(face1.x - 2.0f, face1.y),
+                              ImGui::ColorConvertFloat4ToU32(bar), 1.0f);
+        } else if (dark_face) {
             dl->AddRectFilled(p0, face1, col_u32(0.04f, 0.06f, 0.10f, 0.36f), rad);
             dl->AddRectFilled(ImVec2(p0.x + 2.0f, face1.y - 2.2f), ImVec2(face1.x - 2.0f, face1.y),
                               col_u32(0.46f, 0.62f, 0.84f, 0.80f), 1.0f);
@@ -339,13 +379,21 @@ bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOption
 
     // Dim overlay for void-suit tiles
     if (opts.is_void_suit) {
-        dl->AddRectFilled(p0, face1, col_u32(0.25f, 0.12f, 0.12f, 0.18f), rad);
+        dl->AddRectFilled(p0, face1, col_u32(0.25f, 0.12f, 0.12f, stealth ? 0.08f : 0.18f), rad);
         ImFont* sf = fonts().tile_mini ? fonts().tile_mini : ImGui::GetFont();
         float br = std::max(7.5f, opts.width * 0.16f);
         ImVec2 bc(p1.x - br * 0.85f, p0.y + br * 0.85f);
-        dl->AddCircleFilled(bc, br, ImGui::ColorConvertFloat4ToU32(palette().sem_danger), 16);
-        ImVec2 ts = sf->CalcTextSizeA(br * 1.25f, FLT_MAX, 0.0f, "缺");
-        dl->AddText(sf, br * 1.25f, ImVec2(bc.x - ts.x * 0.5f, bc.y - ts.y * 0.55f), col_u32(1, 1, 1), "缺");
+        if (stealth) {
+            dl->AddCircleFilled(bc, br, ImGui::ColorConvertFloat4ToU32(pal.sem_danger_bg), 16);
+            dl->AddCircle(bc, br, ImGui::ColorConvertFloat4ToU32(pal.sem_danger), 16, 1.0f);
+            ImVec2 ts = sf->CalcTextSizeA(br * 1.25f, FLT_MAX, 0.0f, "缺");
+            dl->AddText(sf, br * 1.25f, ImVec2(bc.x - ts.x * 0.5f, bc.y - ts.y * 0.55f),
+                        ImGui::ColorConvertFloat4ToU32(pal.sem_danger), "缺");
+        } else {
+            dl->AddCircleFilled(bc, br, ImGui::ColorConvertFloat4ToU32(palette().sem_danger), 16);
+            ImVec2 ts = sf->CalcTextSizeA(br * 1.25f, FLT_MAX, 0.0f, "缺");
+            dl->AddText(sf, br * 1.25f, ImVec2(bc.x - ts.x * 0.5f, bc.y - ts.y * 0.55f), col_u32(1, 1, 1), "缺");
+        }
     }
 
     // Selection / Optimal / Danger border & top badge
@@ -361,8 +409,16 @@ bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOption
         float pw = ts.x + 10.0f;
         float ph = ts.y + 4.0f;
         ImVec2 bp0((p0.x + p1.x - pw) * 0.5f, p0.y - ph - 3.0f);
-        dl->AddRectFilled(bp0, ImVec2(bp0.x + pw, bp0.y + ph), ImGui::ColorConvertFloat4ToU32(bg_col), ph * 0.5f);
-        dl->AddText(sf, fs, ImVec2(bp0.x + 5.0f, bp0.y + 2.0f), col_u32(1, 1, 1), label);
+        if (stealth) {
+            ImVec4 pill_bg = bg_col;
+            pill_bg.w = 0.22f;
+            dl->AddRectFilled(bp0, ImVec2(bp0.x + pw, bp0.y + ph), ImGui::ColorConvertFloat4ToU32(pill_bg), ph * 0.5f);
+            dl->AddRect(bp0, ImVec2(bp0.x + pw, bp0.y + ph), ImGui::ColorConvertFloat4ToU32(bg_col), ph * 0.5f, 0, 1.0f);
+            dl->AddText(sf, fs, ImVec2(bp0.x + 5.0f, bp0.y + 2.0f), ImGui::ColorConvertFloat4ToU32(bg_col), label);
+        } else {
+            dl->AddRectFilled(bp0, ImVec2(bp0.x + pw, bp0.y + ph), ImGui::ColorConvertFloat4ToU32(bg_col), ph * 0.5f);
+            dl->AddText(sf, fs, ImVec2(bp0.x + 5.0f, bp0.y + 2.0f), col_u32(1, 1, 1), label);
+        }
     };
 
     switch (opts.badge) {

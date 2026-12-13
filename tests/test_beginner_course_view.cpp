@@ -367,7 +367,7 @@ MT_TEST(puzzle_bank_lobby_to_table_focus_hint_and_narrow_viewport) {
 MT_TEST(winc_ink_and_dusk_violet_themes_render_floating_island_backdrop) {
     using namespace mt;
     const auto& themes = ui::list_themes();
-    MT_ASSERT_EQ(themes.size(), 7u);
+    MT_ASSERT_EQ(themes.size(), 8u);
 
     auto find_theme = [&](const std::string& id) -> const ui::ThemePreset* {
         for (const auto& t : themes) {
@@ -379,9 +379,11 @@ MT_TEST(winc_ink_and_dusk_violet_themes_render_floating_island_backdrop) {
     const auto* indigo = find_theme("indigo_night");
     const auto* ink = find_theme("ink_blue");
     const auto* violet = find_theme("dusk_violet");
+    const auto* stealth = find_theme("stealth");
     MT_ASSERT(indigo != nullptr && indigo->name == "青花曜夜" && !indigo->palette.floating_island_stage);
     MT_ASSERT(ink != nullptr && ink->name == "墨蓝夜航" && ink->palette.floating_island_stage);
     MT_ASSERT(violet != nullptr && violet->name == "幕紫烟霞" && violet->palette.floating_island_stage);
+    MT_ASSERT(stealth != nullptr && stealth->name == "潜影隐墨" && stealth->palette.stealth_mode && !stealth->palette.floating_island_stage);
 
     auto luma = [](const ImVec4& c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; };
     auto vec4_eq = [](const ImVec4& a, const ImVec4& b) {
