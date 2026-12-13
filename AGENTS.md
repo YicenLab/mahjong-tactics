@@ -1,5 +1,5 @@
 ---
-description: Project engineering rules, architecture boundaries, domain invariants, UI craft floor, documentation standard, commit convention, and dual-toolchain verification workflow for mahjong-tactics.
+description: Project engineering rules, architecture boundaries, domain invariants, UI craft floor, documentation standard, commit convention, and build and verification workflow for mahjong-tactics.
 ---
 
 # AGENTS.md — Mahjong Tactics（雀理破局）工程协作规范
@@ -10,7 +10,7 @@ description: Project engineering rules, architecture boundaries, domain invarian
 
 ```text
 mahjong-tactics/
-├─ CMakeLists.txt           # C++20 构建配置、双工具链严格告警与 POST_BUILD 资源拷贝
+├─ CMakeLists.txt           # C++20 构建配置、严格编译告警与 POST_BUILD 资源拷贝
 ├─ config.example.json      # 默认便携配置模板
 ├─ data/
 │  ├─ personal_kb/          # 内置个人手札只读快照（严格只读）
@@ -73,15 +73,15 @@ Win32 / DirectX 11 / SDL2 / OpenGL3 / 系统弹窗 / HTTP 传输 / 进程替换�
 
 - 语言与编码：统一使用 C++20（关闭编译器扩展），全部源码与配置使用 UTF-8 无 BOM 编码；核心逻辑置于 namespace mt，界面层置于 namespace mt::ui。
 - 代码整洁度：避免重复逻辑，及时提取共享辅助函数；函数保持单一职责与浅层嵌套；优先使用表驱动/映射分发替代冗长条件分支；保持与当前改动无关的既有注释及文档完整。
-- 双工具链零警告：所有修改涉及的翻译单元在 MSVC（/W4 /utf-8）与 MinGW GCC（-Wall -Wextra -Wpedantic -finput-charset=UTF-8 -fexec-charset=UTF-8）下均须保持 0 编译警告。
+- 零编译警告：Windows 本地构建在 MSVC（/W4 /utf-8）下须保持 0 编译警告；Linux/CI 在 GCC/Clang（-Wall -Wextra -Wpedantic -finput-charset=UTF-8 -fexec-charset=UTF-8）下亦须保持 0 编译警告。
 - 禁止遗留临时脚本：一次性的 Python / PowerShell 生成或排查脚本不得留在 mahjong-tactics 仓库目录内，统一放到仓库外临时工作区。
 - Windows PowerShell 5.1 命令规范：使用 ; 并显式检查 $LASTEXITCODE 替代 && / ||；优先使用 PowerShell Cmdlet 而非 POSIX 命令；避免在传入原生工具的内联参数中嵌套双引号。
 
-## 六、双工具链构建与验证流程
+## 六、构建与验证流程
 
-每次增删 .cpp 文件或修改 CMakeLists.txt 后须重新配置 CMake；代码终稿完成后必须同时在 MSVC Release 与 MinGW GCC 两个工具链上执行完整编译与 ctest 验收：
+每次增删 .cpp 文件或修改 CMakeLists.txt 后须重新配置 CMake；Windows 环境下代码终稿完成后仅需在 MSVC Release 下执行完整编译与 ctest 验收（Linux/CI 使用 GCC/Ninja 验证）：
 
-### 6.1 MSVC Release（build-msvc/）
+### 6.1 Windows MSVC Release（build-msvc/）
 
 ```powershell
 cmake -S E:\AI\pi\mahjong-tactics -B E:\AI\pi\mahjong-tactics\build-msvc
@@ -91,17 +91,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ctest --test-dir E:\AI\pi\mahjong-tactics\build-msvc -C Release --output-on-failure -V
 ```
 
-### 6.2 MinGW GCC（build/）
+### 6.2 Linux GCC（Ubuntu/Debian，可选/CI）
 
-```powershell
-cmake -S E:\AI\pi\mahjong-tactics -B E:\AI\pi\mahjong-tactics\build
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-cmake --build E:\AI\pi\mahjong-tactics\build --target mahjong_tactics mt_tests mt_ui_tests -j 4
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-ctest --test-dir E:\AI\pi\mahjong-tactics\build --output-on-failure -V
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target mahjong_tactics mt_tests mt_ui_tests -j 4
+ctest --test-dir build --output-on-failure -V
 ```
 
-如用户当前正在运行 build/mahjong_tactics.exe 导致重链接被 Windows 文件锁拦截，应先完成 mt_tests 与 mt_ui_tests 构建及 ctest 校验，并明确提示用户关闭应用后再重链接主程序。仅当最终修改后实测全部通过（0 警告且 mt_unit_tests 与 mt_ui_glyph_tests 全部 PASS）方可报告通过，且只陈述会话中直接读过或运行观察到的文件路径、符号与数字。
+如用户当前正在运行 build-msvc/Release/mahjong_tactics.exe 导致重链接被 Windows 文件锁拦截，应先完成 mt_tests 与 mt_ui_tests 构建及 ctest 校验，并明确提示用户关闭应用后再重链接主程序。仅当最终修改后实测全部通过（0 警告且 mt_unit_tests 与 mt_ui_glyph_tests 全部 PASS）方可报告通过，且只陈述会话中直接读过或运行观察到的文件路径、符号与数字。
 
 ## 七、文档规范
 
