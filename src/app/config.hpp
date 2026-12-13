@@ -7,7 +7,16 @@
 #include <filesystem>
 #include <string>
 
+#ifndef MT_GITHUB_REPO
+#define MT_GITHUB_REPO "YicenLab/mahjong-tactics"
+#endif
+
 namespace mt {
+
+struct UpdateConfig {
+    bool auto_check_on_startup = true;
+    std::string github_repo = MT_GITHUB_REPO;
+};
 
 struct AppConfig {
     std::string ruleset_id = "sichuan";
@@ -22,6 +31,7 @@ struct AppConfig {
     KbConfig knowledge;
     AiConfig ai;
     SyncEndpointConfig sync;
+    UpdateConfig update;
     std::string userdata_dir = "userdata";
 
     static AppConfig make_default(const std::filesystem::path& base_dir);

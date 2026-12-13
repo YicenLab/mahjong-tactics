@@ -11,7 +11,9 @@ elseif(MSVC)
     add_compile_options(/W4 /utf-8)
 endif()
 
-add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+endif()
 
 # ------------------------------------------------------------------------------
 # Third-party: nlohmann/json (header-only)
@@ -20,7 +22,7 @@ add_library(nlohmann_json INTERFACE)
 target_include_directories(nlohmann_json INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
 # ------------------------------------------------------------------------------
-# Third-party: Dear ImGui (Win32 + DirectX 11)
+# Third-party: Dear ImGui (Windows Win32+DX11 / Linux SDL2+OpenGL3)
 # ------------------------------------------------------------------------------
 set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
 set(IMGUI_CORE_SOURCES
@@ -29,18 +31,37 @@ set(IMGUI_CORE_SOURCES
     "${IMGUI_DIR}/imgui_tables.cpp"
     "${IMGUI_DIR}/imgui_widgets.cpp"
 )
-add_library(imgui_dx11 STATIC
-    ${IMGUI_CORE_SOURCES}
-    "${IMGUI_DIR}/backends/imgui_impl_win32.cpp"
-    "${IMGUI_DIR}/backends/imgui_impl_dx11.cpp"
-)
-target_include_directories(imgui_dx11 PUBLIC
-    "${IMGUI_DIR}"
-    "${IMGUI_DIR}/backends"
-)
-target_link_libraries(imgui_dx11 PUBLIC d3d11 dxgi d3dcompiler)
-if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(imgui_dx11 PRIVATE -Wno-unused-parameter -Wno-missing-field-initializers -Wno-pedantic)
+if(WIN32)
+    add_library(imgui_dx11 STATIC
+        ${IMGUI_CORE_SOURCES}
+        "${IMGUI_DIR}/backends/imgui_impl_win32.cpp"
+        "${IMGUI_DIR}/backends/imgui_impl_dx11.cpp"
+    )
+    target_include_directories(imgui_dx11 PUBLIC
+        "${IMGUI_DIR}"
+        "${IMGUI_DIR}/backends"
+    )
+    target_link_libraries(imgui_dx11 PUBLIC d3d11 dxgi d3dcompiler)
+    if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(imgui_dx11 PRIVATE -Wno-unused-parameter -Wno-missing-field-initializers -Wno-pedantic)
+    endif()
+else()
+    find_package(Threads REQUIRED)
+    find_package(SDL2 REQUIRED)
+    find_package(OpenGL REQUIRED)
+    add_library(imgui_sdl2_gl3 STATIC
+        ${IMGUI_CORE_SOURCES}
+        "${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp"
+        "${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
+    )
+    target_include_directories(imgui_sdl2_gl3 PUBLIC
+        "${IMGUI_DIR}"
+        "${IMGUI_DIR}/backends"
+    )
+    target_link_libraries(imgui_sdl2_gl3 PUBLIC SDL2::SDL2 OpenGL::GL ${CMAKE_DL_LIBS})
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(imgui_sdl2_gl3 PRIVATE -Wno-unused-parameter -Wno-missing-field-initializers -Wno-pedantic)
+    endif()
 endif()
 
 # ------------------------------------------------------------------------------
@@ -83,22 +104,34 @@ add_library(mt_coach STATIC
 target_link_libraries(mt_coach PUBLIC mt_core nlohmann_json)
 if(WIN32)
     target_link_libraries(mt_coach PRIVATE winhttp)
+else()
+    target_link_libraries(mt_coach PRIVATE Threads::Threads)
 endif()
 
 # ------------------------------------------------------------------------------
-# Target 4: mt_app (Config & AppController coordinator)
+# Target 4: mt_app (Config, AppController & cross-platform updater)
 # ------------------------------------------------------------------------------
 add_library(mt_app STATIC
     src/app/config.cpp
     src/app/app_controller.cpp
+    src/app/updater.cpp
+    src/app/updater_platform.cpp
 )
 target_link_libraries(mt_app PUBLIC mt_core mt_sync mt_coach nlohmann_json)
+target_compile_definitions(mt_app PUBLIC
+    MT_APP_VERSION="${PROJECT_VERSION}"
+    MT_GITHUB_REPO="YicenLab/mahjong-tactics"
+)
+if(WIN32)
+    target_link_libraries(mt_app PRIVATE winhttp bcrypt)
+else()
+    target_link_libraries(mt_app PRIVATE Threads::Threads)
+endif()
 
 # ------------------------------------------------------------------------------
-# Target 5: mahjong_tactics (Cross-platform Dear ImGui GUI; Windows Win32+DX11 entry)
+# Target 5: mahjong_tactics (Cross-platform Dear ImGui GUI; Win32+DX11 / SDL2+GL3)
 # ------------------------------------------------------------------------------
-add_executable(mahjong_tactics WIN32
-    src/ui/main.cpp
+set(MT_UI_COMMON_SOURCES
     src/ui/theme.cpp
     src/ui/file_dialog.cpp
     src/ui/touch_scroll.cpp
@@ -112,9 +145,18 @@ add_executable(mahjong_tactics WIN32
     src/ui/memory_dojo_view.cpp
     src/ui/tools_views.cpp
 )
-target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11)
 if(WIN32)
-    target_link_libraries(mahjong_tactics PRIVATE dwmapi ole32 uuid shell32)
+    add_executable(mahjong_tactics WIN32
+        src/ui/main.cpp
+        ${MT_UI_COMMON_SOURCES}
+    )
+    target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11 dwmapi ole32 uuid shell32)
+else()
+    add_executable(mahjong_tactics
+        src/ui/main_linux.cpp
+        ${MT_UI_COMMON_SOURCES}
+    )
+    target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_sdl2_gl3)
 endif()
 if(MINGW)
     target_link_options(mahjong_tactics PRIVATE -municode -static-libgcc -static-libstdc++)
@@ -142,6 +184,7 @@ add_executable(mt_tests
     tests/test_coach_and_srs.cpp
     tests/test_puzzle_bank.cpp
     tests/test_sync_and_rules.cpp
+    tests/test_updater.cpp
 )
 target_link_libraries(mt_tests PRIVATE mt_app)
 target_compile_definitions(mt_tests PRIVATE

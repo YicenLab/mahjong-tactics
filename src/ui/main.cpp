@@ -1,13 +1,6 @@
 #include "app/app_controller.hpp"
-#include "ui/lobby_view.hpp"
-#include "ui/layout_context.hpp"
-#include "ui/touch_scroll.hpp"
-#include "ui/memory_dojo_view.hpp"
-#include "ui/puzzle_bank_view.hpp"
-#include "ui/settings_overlay.hpp"
-#include "ui/table_view.hpp"
+#include "ui/app_frame.hpp"
 #include "ui/theme.hpp"
-#include "ui/tools_views.hpp"
 
 #include <d3d11.h>
 #include <dwmapi.h>
@@ -146,72 +139,6 @@ LONG WINAPI crash_exception_filter(EXCEPTION_POINTERS* info) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-void handle_global_shortcuts(mt::AppController& app) {
-    // A focused list or river dialog handles its own keys, not the table behind it.
-    if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return;
-    // Do not hijack typing inside text inputs
-    if (ImGui::GetIO().WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            app.settings_open = false;
-            app.ruleset_picker_open = false;
-            app.pause_menu_open = false;
-        }
-        return;
-    }
-
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        if (app.settings_open) {
-            app.settings_open = false;
-        } else if (app.ruleset_picker_open) {
-            app.ruleset_picker_open = false;
-        } else if (app.pause_menu_open) {
-            app.pause_menu_open = false;
-        } else if (mt::ui::close_table_review(app)) {
-            return;
-        } else if (app.scene() != mt::AppScene::HomeLobby) {
-            app.pause_menu_open = true;
-        } else {
-            app.settings_open = true;
-        }
-        return;
-    }
-
-    if (app.settings_open || app.ruleset_picker_open || app.pause_menu_open) return;
-
-    if (app.scene() == mt::AppScene::MatchTable) {
-        if (app.has_revealed()) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Space)) app.next_puzzle();
-            if (ImGui::IsKeyPressed(ImGuiKey_S) && !app.current_bookmarked) app.bookmark_current_to_mistakes();
-            if (ImGui::IsKeyPressed(ImGuiKey_A)) app.request_ai_explanation();
-        } else {
-            if (app.is_curated_puzzle_active() && ImGui::IsKeyPressed(ImGuiKey_H)) {
-                app.puzzle_focus_hint = !app.puzzle_focus_hint;
-            }
-            if (app.current_scenario().mode == mt::DrillMode::Dingque) {
-                if (ImGui::IsKeyPressed(ImGuiKey_1)) app.submit_dingque(mt::Suit::Wan);
-                else if (ImGui::IsKeyPressed(ImGuiKey_2)) app.submit_dingque(mt::Suit::Tong);
-                else if (ImGui::IsKeyPressed(ImGuiKey_3)) app.submit_dingque(mt::Suit::Tiao);
-            } else if (app.current_scenario().mode == mt::DrillMode::SwapThree) {
-                if (ImGui::IsKeyPressed(ImGuiKey_Enter) && app.swap_selected_indices.size() == 3) {
-                    auto sorted = app.current_scenario().self_hand.to_sorted_tiles();
-                    std::vector<mt::TileId> chosen;
-                    for (int si : app.swap_selected_indices) {
-                        if (si >= 0 && si < static_cast<int>(sorted.size())) chosen.push_back(sorted[si]);
-                    }
-                    if (chosen.size() == 3) app.submit_swap_three(chosen);
-                }
-            } else if (app.current_scenario().mode == mt::DrillMode::PengGangDecision) {
-                const auto& acts = app.current_scenario().meld_opportunity.legal_actions;
-                if (acts.size() >= 1 && ImGui::IsKeyPressed(ImGuiKey_1)) app.submit_meld_decision(acts[0]);
-                else if (acts.size() >= 2 && ImGui::IsKeyPressed(ImGuiKey_2)) app.submit_meld_decision(acts[1]);
-                else if (acts.size() >= 3 && ImGui::IsKeyPressed(ImGuiKey_3)) app.submit_meld_decision(acts[2]);
-            } else if (app.current_scenario().mode == mt::DrillMode::TenpaiSpeed) {
-                if (ImGui::IsKeyPressed(ImGuiKey_Enter)) app.submit_tenpai_waits(app.tenpai_selected_waits);
-            }
-        }
-    }
-}
-
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
@@ -265,6 +192,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     mt::AppController app(exe_dir);
     app.initialize();
+    app.start_auto_update_check_if_enabled();
     g_crash_app = &app;
     g_crash_userdata_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
 
@@ -273,20 +201,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     float applied_user_scale = app.config().ui_scale;
     uint64_t applied_kb_gen = app.kb_generation();
 
-    auto collect_kb_scan_dirs = [&]() -> std::vector<std::filesystem::path> {
-        std::vector<std::filesystem::path> dirs;
-        const auto& kc = app.config().knowledge;
-        if (!kc.personal_builtin_dir.empty()) dirs.push_back(app.resolve_path(kc.personal_builtin_dir));
-        if (!kc.general_builtin_dir.empty()) dirs.push_back(app.resolve_path(kc.general_builtin_dir));
-        if (kc.enable_personal_live_override && !kc.personal_live_dir.empty()) {
-            dirs.push_back(app.resolve_path(kc.personal_live_dir));
-        }
-        dirs.push_back(app.resolve_path("data/puzzles"));
-        return dirs;
-    };
-
     mt::ui::set_theme(app.config().theme_id);
-    mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, collect_kb_scan_dirs(), exe_dir / "data" / "fonts");
+    mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
     mt::ui::apply_game_theme();
 
     ImGui_ImplWin32_Init(hwnd);
@@ -321,7 +237,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         }
         if (done) break;
 
-        if (had_event || app.ai_coach().is_streaming()) {
+        if (had_event || app.ai_coach().is_streaming() || app.updater().is_busy()) {
             active_anim_frames = 40;
         } else if (active_anim_frames <= 0) {
             // Low-power wait when completely idle (wakes immediately on mouse/keyboard/window events)
@@ -345,13 +261,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         bool kb_needs_glyphs = false;
         if (app.kb_generation() != applied_kb_gen) {
             applied_kb_gen = app.kb_generation();
-            kb_needs_glyphs = mt::ui::fonts_missing_glyphs_in_dirs(collect_kb_scan_dirs());
+            kb_needs_glyphs = mt::ui::fonts_missing_glyphs_in_dirs(mt::ui::collect_kb_scan_dirs(app));
         }
         if (scale_changed || kb_needs_glyphs) {
             dpi_scale = cur_dpi;
             applied_user_scale = app.config().ui_scale;
             ImGui_ImplDX11_InvalidateDeviceObjects();
-            mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, collect_kb_scan_dirs(), exe_dir / "data" / "fonts");
+            mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
             mt::ui::apply_game_theme();
             upload_fonts_and_free_cpu_ram();
             active_anim_frames = 30;
@@ -360,33 +276,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        const auto& layout = mt::ui::LayoutContext::begin_frame(dpi_scale);
-        mt::ui::update_touch_scroll();
 
-        handle_global_shortcuts(app);
+        mt::ui::render_app_frame(app, dpi_scale);
 
-        // Full-viewport borderless game stage
-        ImGui::SetNextWindowPos(layout.safe_origin());
-        ImGui::SetNextWindowSize(layout.safe_size());
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::Begin("##main_canvas", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                         ImGuiWindowFlags_NoSavedSettings);
-        ImGui::PopStyleVar();
-
-        switch (app.scene()) {
-            case mt::AppScene::HomeLobby:     mt::ui::render_lobby_view(app); break;
-            case mt::AppScene::MatchTable:    mt::ui::render_table_view(app); break;
-            case mt::AppScene::MemoryDojo:    mt::ui::render_memory_dojo_view(app); break;
-            case mt::AppScene::CustomBuilder: mt::ui::render_custom_builder_view(app); break;
-            case mt::AppScene::TableAudit:    mt::ui::render_table_audit_view(app); break;
-            case mt::AppScene::PuzzleBank:    mt::ui::render_puzzle_bank_view(app); break;
+        if (app.updater().should_exit_for_update()) {
+            done = true;
         }
-
-        ImGui::End();
-
-        mt::ui::render_pause_and_settings_overlays(app);
 
         // Keep OS title bar synced when user switches between dark/light themes
         if (mt::ui::palette().is_dark != last_titlebar_dark) {
@@ -407,6 +302,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     g_crash_app = nullptr;
     app.cancel_ai();
+    app.cancel_update();
     app.save_config();
 
     ImGui_ImplDX11_Shutdown();

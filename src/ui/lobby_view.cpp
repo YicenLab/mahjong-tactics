@@ -1,5 +1,6 @@
 #include "ui/lobby_view.hpp"
 #include "ui/beginner_course_view.hpp"
+#include "ui/file_dialog.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/memory_dojo_view.hpp"
 #include "ui/theme.hpp"
@@ -385,6 +386,174 @@ void draw_footer(AppController& app, const std::string& name, float w, float min
     ImGui::SetCursorPos(ImVec2(margin, y + total_h));
     ImGui::Dummy(ImVec2(0.0f, 12.0f * ctx.density));
 }
+
+float draw_update_banner(AppController& app, float x, float y, float w, float s) {
+    const auto upd = app.updater().snapshot();
+    const bool show = (upd.status == UpdateStatus::UpdateAvailable && !upd.dismissed) ||
+                      upd.status == UpdateStatus::Downloading ||
+                      upd.status == UpdateStatus::Verifying ||
+                      upd.status == UpdateStatus::ReadyToRestart;
+    if (!show) return y;
+
+    const auto& ctx = LayoutContext::current();
+    const auto& pal = palette();
+    ImFont* bf = font_or_default(fonts().bold);
+    ImFont* sf = font_or_default(fonts().small);
+    const float pad = std::min(16.0f * ctx.density, w * 0.08f);
+    const float inner = std::max(1.0f, w - 2.0f * pad);
+    const float gap = 8.0f * ctx.density;
+    const float bh = std::max(34.0f * s, ctx.min_tap_target());
+
+    std::string title = "发现可用更新";
+    if (upd.status == UpdateStatus::UpdateAvailable && upd.latest_release) {
+        title = "发现新版本 " + upd.latest_release->tag_name + "（当前 v" + upd.current_version + "）";
+    } else if (upd.status == UpdateStatus::Downloading) {
+        title = "正在下载更新包";
+    } else if (upd.status == UpdateStatus::Verifying) {
+        title = "正在校验安装包并备份数据";
+    } else if (upd.status == UpdateStatus::ReadyToRestart) {
+        title = "准备完成，正在重启应用";
+    }
+
+    std::string body = upd.message;
+    if (upd.status == UpdateStatus::UpdateAvailable) {
+        body = upd.can_auto_update
+                   ? "点击下方按钮将自动下载并更新程序，保留 userdata/ 下的配置、题库与记忆进度。"
+                   : upd.message;
+        if (upd.latest_release && !upd.latest_release->release_notes.empty()) {
+            body += "\n" + upd.latest_release->release_notes;
+        }
+    }
+
+    struct BtnDef { const char* label; int kind; float width; };
+    std::vector<BtnDef> btns;
+    auto push_btn = [&](const char* lbl, int kind) {
+        const float bw = std::min(inner, std::max(ctx.min_tap_target(), measure(sf, lbl).x + 24.0f * s));
+        btns.push_back({lbl, kind, bw});
+    };
+    if (upd.status == UpdateStatus::UpdateAvailable) {
+        if (upd.can_auto_update) push_btn("立即更新（保留数据）###lobby_apply_update", 1);
+        if (upd.latest_release && !upd.latest_release->html_url.empty()) {
+            push_btn("查看发布页###lobby_open_release", upd.can_auto_update ? 0 : 1);
+        }
+        push_btn("稍后提醒###lobby_dismiss_update", 2);
+    } else if (upd.status == UpdateStatus::Downloading) {
+        push_btn("取消下载###lobby_cancel_update", 2);
+    }
+
+    float btn_area_h = 0.0f;
+    if (!btns.empty()) {
+        int rows = 1;
+        float row_x = 0.0f;
+        for (const auto& b : btns) {
+            if (row_x > 0.0f && row_x + gap + b.width > inner) {
+                ++rows;
+                row_x = b.width;
+            } else {
+                row_x += (row_x > 0.0f ? gap : 0.0f) + b.width;
+            }
+        }
+        btn_area_h = static_cast<float>(rows) * bh + static_cast<float>(rows - 1) * gap + 10.0f;
+    }
+
+    const float title_h = measure(bf, title.c_str(), inner).y;
+    const float body_h = body.empty() ? 0.0f : measure(sf, body.c_str(), inner).y + 4.0f;
+    const float bar_h = (upd.status == UpdateStatus::Downloading) ? (22.0f * ctx.density + 8.0f) : 0.0f;
+    const float panel_h = pad + title_h + body_h + bar_h + btn_area_h + pad;
+
+    ImGui::SetCursorPos(ImVec2(x, y));
+    const auto screen_p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(screen_p, ImVec2(screen_p.x + w, screen_p.y + panel_h), color(pal.felt_card_bg), 12.0f);
+    dl->AddRect(screen_p, ImVec2(screen_p.x + w, screen_p.y + panel_h), color(pal.accent_primary), 12.0f, 0, 1.4f);
+
+    float cy = y + pad;
+    ImGui::SetCursorPos(ImVec2(x + pad, cy));
+    ImGui::PushFont(bf);
+    ImGui::PushTextWrapPos(x + pad + inner);
+    ImGui::TextColored(pal.accent_primary, "%s", title.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    cy += title_h + 4.0f;
+
+    if (!body.empty()) {
+        ImGui::SetCursorPos(ImVec2(x + pad, cy));
+        ImGui::PushFont(sf);
+        ImGui::PushTextWrapPos(x + pad + inner);
+        ImGui::TextColored(pal.felt_text_muted, "%s", body.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        cy += body_h;
+    }
+
+    if (upd.status == UpdateStatus::Downloading) {
+        const float frac = upd.total_bytes > 0
+                               ? std::clamp(static_cast<float>(upd.downloaded_bytes) / static_cast<float>(upd.total_bytes), 0.0f, 1.0f)
+                               : 0.0f;
+        char prog[64];
+        const double dl_mb = static_cast<double>(upd.downloaded_bytes) / (1024.0 * 1024.0);
+        if (upd.total_bytes > 0) {
+            const double tot_mb = static_cast<double>(upd.total_bytes) / (1024.0 * 1024.0);
+            std::snprintf(prog, sizeof(prog), "%.1f / %.1f MB", dl_mb, tot_mb);
+        } else {
+            std::snprintf(prog, sizeof(prog), "%.1f MB", dl_mb);
+        }
+        ImGui::SetCursorPos(ImVec2(x + pad, cy));
+        ImGui::PushFont(sf);
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, pal.accent_primary);
+        ImGui::ProgressBar(frac, ImVec2(inner, 20.0f * ctx.density), prog);
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
+        cy += bar_h;
+    }
+
+    if (!btns.empty()) {
+        cy += 6.0f;
+        float bx = x + pad;
+        ImGui::PushFont(sf);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+        for (const auto& b : btns) {
+            if (bx > x + pad && bx + b.width > x + pad + inner + 0.5f) {
+                bx = x + pad;
+                cy += bh + gap;
+            }
+            ImGui::SetCursorPos(ImVec2(bx, cy));
+            if (b.kind == 1) {
+                ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accent_active);
+                ImGui::PushStyleColor(ImGuiCol_Text, pal.accent_ink);
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, pal.felt_hud_bg);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.felt_hud_hover);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.felt_card_active);
+                ImGui::PushStyleColor(ImGuiCol_Text, pal.felt_text_main);
+            }
+            const bool clicked = accepted_tap(ImGui::Button(b.label, ImVec2(b.width, bh)));
+            if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::PopStyleColor(4);
+            if (clicked) {
+                const std::string_view key(b.label);
+                if (key.find("lobby_apply_update") != std::string_view::npos) {
+                    app.start_update_download_and_apply();
+                } else if (key.find("lobby_open_release") != std::string_view::npos && upd.latest_release) {
+                    if (!open_url_in_browser(upd.latest_release->html_url)) {
+                        app.set_toast("未能打开浏览器：" + upd.latest_release->html_url);
+                    }
+                } else if (key.find("lobby_dismiss_update") != std::string_view::npos) {
+                    app.updater().dismiss_banner();
+                } else if (key.find("lobby_cancel_update") != std::string_view::npos) {
+                    app.cancel_update();
+                }
+            }
+            bx += b.width + gap;
+        }
+        ImGui::PopStyleVar();
+        ImGui::PopFont();
+    }
+
+    return y + panel_h + 16.0f * ctx.density;
+}
 } // namespace
 
 void render_lobby_view(AppController& app) {
@@ -417,6 +586,7 @@ void render_lobby_view(AppController& app) {
         const float gap = 18.0f * ctx.density;
         const float gw = std::min(room, cols * 340.0f * s + (cols - 1) * gap);
         const float gx = (w - gw) * 0.5f;
+        y = draw_update_banner(app, gx, y, gw, s);
         const CardGrid grid(cards, cols, gw, gap, 14.0f * ctx.density, 84.0f * s);
         auto open_card = [&](int chosen) {
             switch (chosen) {

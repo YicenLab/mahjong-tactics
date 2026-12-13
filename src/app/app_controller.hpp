@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/config.hpp"
+#include "app/updater.hpp"
 #include "coach/ai_coach.hpp"
 #include "coach/knowledge_base.hpp"
 #include "coach/offline_coach.hpp"
@@ -85,6 +86,15 @@ public:
     // Note table audit
     void run_table_audit();
 
+    // App updates (GitHub Releases)
+    std::string app_version() const { return MT_APP_VERSION; }
+    AppUpdater& updater() { return updater_; }
+    const AppUpdater& updater() const { return updater_; }
+    void check_for_updates(bool silent = false);
+    void start_auto_update_check_if_enabled();
+    void start_update_download_and_apply();
+    void cancel_update();
+
     // Accessors
     const std::filesystem::path& app_root() const { return app_root_; }
     std::filesystem::path resolve_path(const std::filesystem::path& p) const;
@@ -146,6 +156,7 @@ private:
     std::unique_ptr<PuzzleRepository> puzzle_repo_;
     std::unique_ptr<HttpSyncClientStub> sync_client_;
     AiCoach ai_coach_;
+    AppUpdater updater_;
 
     AppScene scene_ = AppScene::HomeLobby;
     DrillMode active_drill_mode_ = DrillMode::RandomMatch;

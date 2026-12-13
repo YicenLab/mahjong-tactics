@@ -144,6 +144,7 @@ void AiCoach::launch_stream(const AiConfig& cfg) {
 
     worker_ = std::thread([this, cfg]() {
 #ifndef _WIN32
+        (void)cfg;
         {
             std::lock_guard<std::mutex> lk(mtx_);
             error_msg_ = "当前平台未实现 WinHTTP 客户端。";

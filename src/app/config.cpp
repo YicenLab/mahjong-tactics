@@ -53,6 +53,9 @@ AppConfig AppConfig::make_default(const std::filesystem::path& /*base_dir*/) {
     cfg.ai.model = "deepseek-chat";
     cfg.ai.temperature = 0.3;
 
+    cfg.update.auto_check_on_startup = true;
+    cfg.update.github_repo = MT_GITHUB_REPO;
+
     cfg.userdata_dir = "userdata";
     return cfg;
 }
@@ -96,6 +99,12 @@ bool AppConfig::load_from_file(const std::filesystem::path& file) {
         sync.auth_token = s.value("auth_token", sync.auth_token);
         sync.user_id = s.value("user_id", sync.user_id);
     }
+    if (j.contains("update") && j["update"].is_object()) {
+        const auto& u = j["update"];
+        update.auto_check_on_startup = u.value("auto_check_on_startup", update.auto_check_on_startup);
+        update.github_repo = u.value("github_repo", update.github_repo);
+        if (update.github_repo.empty()) update.github_repo = MT_GITHUB_REPO;
+    }
     return true;
 }
 
@@ -128,6 +137,10 @@ bool AppConfig::save_to_file(const std::filesystem::path& file) const {
         {"server_url", sync.server_url},
         {"auth_token", sync.auth_token},
         {"user_id", sync.user_id}
+    };
+    j["update"] = json{
+        {"auto_check_on_startup", update.auto_check_on_startup},
+        {"github_repo", update.github_repo}
     };
 
     std::ofstream ofs(file, std::ios::binary | std::ios::trunc);

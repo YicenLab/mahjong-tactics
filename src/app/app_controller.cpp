@@ -396,4 +396,25 @@ void AppController::run_table_audit() {
     audit_rows_ = kb_.verify_all_tables(*active_ruleset_);
 }
 
+void AppController::check_for_updates(bool silent) {
+    updater_.check_for_updates(config_.update, app_root_, silent);
+}
+
+void AppController::start_auto_update_check_if_enabled() {
+    if (!config_.update.auto_check_on_startup) return;
+    updater_.check_for_updates(config_.update, app_root_, true);
+}
+
+void AppController::start_update_download_and_apply() {
+    save_config();
+    if (deck_repo_) deck_repo_->save();
+    if (puzzle_repo_) puzzle_repo_->save_progress();
+    auto ud = resolve_path(AppConfig::utf8_to_path(config_.userdata_dir));
+    updater_.start_download_and_apply(app_root_, ud);
+}
+
+void AppController::cancel_update() {
+    updater_.cancel();
+}
+
 } // namespace mt

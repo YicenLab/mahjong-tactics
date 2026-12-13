@@ -23,5 +23,9 @@
     "auth_token": "",
     "user_id": "local-player"
   },
+  "update": {
+    "auto_check_on_startup": true,
+    "github_repo": "YicenLab/mahjong-tactics"
+  },
   "userdata_dir": "userdata"
 }

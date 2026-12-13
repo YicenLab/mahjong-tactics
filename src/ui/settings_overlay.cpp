@@ -582,6 +582,91 @@ void sync_tab(AppController& app, float w) {
         if (ok) app.deck_repo().save();
         app.set_toast(ok ? "备份导入成功" : "导入失败，请确认文件存在且格式正确");
     }
+
+    ImGui::Dummy(ImVec2(0, 16));
+    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0, 12));
+    heading("版本与自动更新");
+    ImGui::Spacing();
+    const auto upd = app.updater().snapshot();
+    {
+        std::string info = "当前版本：v" + upd.current_version + " · 更新源：GitHub (" + app.config().update.github_repo + ")";
+        field_label(info.c_str());
+    }
+    ImGui::Spacing();
+    const bool prev_auto = app.config().update.auto_check_on_startup;
+    checkbox("启动时自动检查更新", "update_auto_check", app.config().update.auto_check_on_startup, w);
+    if (app.config().update.auto_check_on_startup != prev_auto) {
+        app.save_config();
+    }
+    field_label("自动更新仅替换程序与内置资料，会保留 userdata/ 中的配置、题库与记忆进度。");
+    if (!upd.message.empty()) {
+        ImGui::Spacing();
+        const auto& pal = palette();
+        ImVec4 msg_col = pal.ink_secondary;
+        if (upd.status == UpdateStatus::UpdateAvailable) msg_col = pal.accent_primary;
+        else if (upd.status == UpdateStatus::UpToDate || upd.status == UpdateStatus::ReadyToRestart) msg_col = pal.sem_optimal;
+        else if (upd.status == UpdateStatus::Failed) msg_col = pal.sem_danger;
+        text(upd.message.c_str(), fonts().small, msg_col);
+    }
+    if (upd.status == UpdateStatus::UpdateAvailable && upd.latest_release && !upd.latest_release->release_notes.empty()) {
+        ImGui::Spacing();
+        field_label(upd.latest_release->release_notes.c_str());
+    }
+    if (upd.status == UpdateStatus::Downloading) {
+        ImGui::Spacing();
+        const float frac = upd.total_bytes > 0
+                               ? std::clamp(static_cast<float>(upd.downloaded_bytes) / static_cast<float>(upd.total_bytes), 0.0f, 1.0f)
+                               : 0.0f;
+        char prog[64];
+        const double dl_mb = static_cast<double>(upd.downloaded_bytes) / (1024.0 * 1024.0);
+        if (upd.total_bytes > 0) {
+            const double tot_mb = static_cast<double>(upd.total_bytes) / (1024.0 * 1024.0);
+            std::snprintf(prog, sizeof(prog), "%.1f / %.1f MB", dl_mb, tot_mb);
+        } else {
+            std::snprintf(prog, sizeof(prog), "已下载 %.1f MB", dl_mb);
+        }
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, palette().accent_primary);
+        ImGui::ProgressBar(frac, ImVec2(std::min(w, 360.0f), 0.0f), prog);
+        ImGui::PopStyleColor();
+    }
+    ImGui::Spacing();
+    const bool busy = upd.status == UpdateStatus::Checking || upd.status == UpdateStatus::Downloading ||
+                      upd.status == UpdateStatus::Verifying || upd.status == UpdateStatus::ReadyToRestart;
+    ImGui::BeginDisabled(busy);
+    if (action(upd.status == UpdateStatus::Checking ? "正在检查...###check_updates_btn" : "检查更新###check_updates_btn", w, 38.0f)) {
+        app.check_for_updates(false);
+    }
+    ImGui::EndDisabled();
+    if (upd.status == UpdateStatus::UpdateAvailable) {
+        const auto& pal = palette();
+        if (upd.can_auto_update) {
+            same_line_if_fits(std::min(w, natural_button_width("立即更新（保留数据）")), 12.0f);
+            ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accent_active);
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.accent_ink);
+            if (action("立即更新（保留数据）###apply_update_btn", w, 38.0f)) {
+                app.start_update_download_and_apply();
+            }
+            ImGui::PopStyleColor(4);
+        }
+        if (upd.latest_release && !upd.latest_release->html_url.empty()) {
+            same_line_if_fits(std::min(w, natural_button_width("前往下载页")), 12.0f);
+            if (action("前往下载页###open_release_page_btn", w, 38.0f)) {
+                if (open_url_in_browser(upd.latest_release->html_url)) {
+                    app.set_toast("已在浏览器打开发布页");
+                } else {
+                    app.set_toast("未能打开浏览器：" + upd.latest_release->html_url);
+                }
+            }
+        }
+    } else if (upd.status == UpdateStatus::Downloading) {
+        same_line_if_fits(std::min(w, natural_button_width("取消下载")), 12.0f);
+        if (action("取消下载###cancel_update_btn", w, 38.0f)) {
+            app.cancel_update();
+        }
+    }
 }
 
 void draw_game_settings_overlay(AppController& app) {
