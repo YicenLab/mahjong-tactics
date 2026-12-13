@@ -111,7 +111,8 @@ MT_TEST(ui_font_atlas_zero_missing_glyphs_across_all_sources_and_kb) {
 
     auto t0 = std::chrono::steady_clock::now();
     // Pass empty scan dirs first to verify CWD-independent built-in coverage of ALL src/ + data/ chars!
-    mt::ui::load_chinese_fonts(1.0f, {});
+    const auto loaded_paths = mt::ui::load_chinese_fonts(1.0f, {}, data_root / "fonts");
+    MT_ASSERT(!loaded_paths.regular.empty());
     bool built = ImGui::GetIO().Fonts->Build();
     auto t1 = std::chrono::steady_clock::now();
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
@@ -180,7 +181,8 @@ MT_TEST(ui_font_atlas_stays_within_dx11_limit_at_high_dpi_and_max_zoom) {
 
     for (float scale : {1.25f, 1.50f, 1.85f, 2.20f}) {
         auto t0 = std::chrono::steady_clock::now();
-        mt::ui::load_chinese_fonts(scale, kb_dirs);
+        const auto loaded_paths = mt::ui::load_chinese_fonts(scale, kb_dirs, data_root / "fonts");
+        MT_ASSERT(!loaded_paths.regular.empty());
         bool built = ImGui::GetIO().Fonts->Build();
         auto t1 = std::chrono::steady_clock::now();
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();

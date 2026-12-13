@@ -152,7 +152,7 @@ public:
         context_->TestEngine = &widgets_;
         context_->TestEngineHookItems = true;
         resize(v);
-        ui::load_chinese_fonts(v.zoom);
+        ui::load_chinese_fonts(v.zoom, {}, data / "fonts");
         ui::set_theme(app.config().theme_id);
         require(io.Fonts->Build(), "Chinese font atlas did not build");
     }

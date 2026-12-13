@@ -95,7 +95,7 @@ MT_TEST(unified_memory_dojo_supports_study_guides_flashcards_and_srs_sync) {
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.DisplaySize = ImVec2(1200, 760);
-    ui::load_chinese_fonts(1.0f);
+    ui::load_chinese_fonts(1.0f, {}, source_root / "data/fonts");
     ui::apply_game_theme();
     MT_ASSERT(io.Fonts->Build());
 
@@ -245,7 +245,7 @@ MT_TEST(unified_memory_dojo_supports_study_guides_flashcards_and_srs_sync) {
 
     // 5. Narrow viewport & high font scale (440x640 @ 1.45x): zero horizontal overflow on dense 8-column table
     io.DisplaySize = ImVec2(440, 640);
-    ui::load_chinese_fonts(1.45f);
+    ui::load_chinese_fonts(1.45f, {}, source_root / "data/fonts");
     ui::apply_game_theme();
     MT_ASSERT(io.Fonts->Build());
     render_dojo(app);
@@ -309,7 +309,7 @@ MT_TEST(puzzle_bank_lobby_to_table_focus_hint_and_narrow_viewport) {
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.DisplaySize = ImVec2(1280, 820);
-    ui::load_chinese_fonts(1.0f);
+    ui::load_chinese_fonts(1.0f, {}, source_root / "data/fonts");
     ui::apply_game_theme();
     MT_ASSERT(io.Fonts->Build());
 
@@ -321,7 +321,7 @@ MT_TEST(puzzle_bank_lobby_to_table_focus_hint_and_narrow_viewport) {
 
     // 2. Render PuzzleBankView at narrow 440x640 @ 1.45x viewport -> zero horizontal overflow
     io.DisplaySize = ImVec2(440, 640);
-    ui::load_chinese_fonts(1.45f);
+    ui::load_chinese_fonts(1.45f, {}, source_root / "data/fonts");
     ui::apply_game_theme();
     MT_ASSERT(io.Fonts->Build());
     render_scene_frame(app, [](AppController& a) { ui::render_puzzle_bank_view(a); });
@@ -332,7 +332,7 @@ MT_TEST(puzzle_bank_lobby_to_table_focus_hint_and_narrow_viewport) {
 
     // 3. Switch back to wide viewport, enter first puzzle, toggle 4-to-1 focus hint, solve & render CoachDrawer
     io.DisplaySize = ImVec2(1360, 840);
-    ui::load_chinese_fonts(1.0f);
+    ui::load_chinese_fonts(1.0f, {}, source_root / "data/fonts");
     ui::apply_game_theme();
     MT_ASSERT(io.Fonts->Build());
 
@@ -416,7 +416,7 @@ MT_TEST(winc_ink_and_dusk_violet_themes_render_floating_island_backdrop) {
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.DisplaySize = ImVec2(1280, 800);
-    ui::load_chinese_fonts(1.0f);
+    ui::load_chinese_fonts(1.0f, {}, source_root / "data/fonts");
     MT_ASSERT(io.Fonts->Build());
 
     for (const char* theme_id : {"ink_blue", "dusk_violet"}) {
