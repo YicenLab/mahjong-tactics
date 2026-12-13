@@ -440,7 +440,7 @@ void apply_game_theme() {
     st.FramePadding = ImVec2(12.0f * s, 8.0f * s);
     st.ItemSpacing = ImVec2(10.0f * s, 10.0f * s);
     st.ItemInnerSpacing = ImVec2(8.0f * s, 6.0f * s);
-    st.ScrollbarSize = 11.0f * s;
+    st.ScrollbarSize = std::ceil(11.0f * s);
     st.GrabMinSize = 10.0f * s;
 
     st.WindowRounding = 0.0f;

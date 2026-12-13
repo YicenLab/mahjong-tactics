@@ -696,8 +696,8 @@ void draw_game_settings_overlay(AppController& app) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, top_tabs ? 14.0f * d : 24.0f * d));
     ImGui::BeginChild("##settings_content", body_size, ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
-    const float form_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-    ImGui::PushTextWrapPos(0.0f);
+    const float form_w = std::max(1.0f, std::floor(ImGui::GetContentRegionAvail().x));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(1.0f, form_w - 2.0f));
     push_touch_padding();
     switch (app.settings_tab) {
         case 0: appearance_tab(app, form_w); break;

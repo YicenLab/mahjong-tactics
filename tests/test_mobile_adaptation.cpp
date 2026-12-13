@@ -136,7 +136,7 @@ public:
     View view;
     AppController app;
 
-    explicit Screen(View v) : view(v), app(scratch_.root, 284u) {
+    explicit Screen(View v, ui::FontProfile profile = ui::FontProfile::Desktop) : view(v), app(scratch_.root, 284u) {
         const auto data = AppConfig::utf8_to_path(MT_SOURCE_DIR) / "data";
         std::filesystem::create_directories(scratch_.root / "data/puzzles");
         std::filesystem::copy_file(data / "puzzles/chaidada_puzzles.json", scratch_.root / "data/puzzles/chaidada_puzzles.json");
@@ -152,7 +152,7 @@ public:
         context_->TestEngine = &widgets_;
         context_->TestEngineHookItems = true;
         resize(v);
-        ui::load_chinese_fonts(v.zoom, {}, data / "fonts");
+        ui::load_chinese_fonts(v.zoom, {}, data / "fonts", profile);
         ui::set_theme(app.config().theme_id);
         require(io.Fonts->Build(), "Chinese font atlas did not build");
     }
@@ -911,8 +911,8 @@ void rotation(Screen& s) {
     answer(s, DrillMode::RandomMatch); s.inspect("##coach_drawer", 14);
 }
 
-void matrix(View view) {
-    Screen screen(view);
+void matrix(View view, ui::FontProfile profile = ui::FontProfile::Desktop) {
+    Screen screen(view, profile);
     screen.run("HomeLobby", [&] { lobby(screen); });
     screen.run("Settings", [&] { settings(screen); });
     screen.run("Ruleset", [&] { rules(screen); });
@@ -945,6 +945,7 @@ MT_TEST(mobile_ui_phone_portrait_standard) {
     matrix(views[0]);
 }
 MT_TEST(mobile_ui_phone_portrait_high_zoom) { matrix(views[1]); }
+MT_TEST(mobile_ui_phone_portrait_high_zoom_bundled_fonts) { matrix(views[1], ui::FontProfile::Mobile4096); }
 MT_TEST(mobile_ui_phone_landscape) { matrix(views[2]); }
 MT_TEST(mobile_ui_tablet_portrait) { matrix(views[3]); }
 MT_TEST(mobile_ui_tablet_landscape) { matrix(views[4]); }
