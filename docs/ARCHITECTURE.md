@@ -19,11 +19,13 @@ mt_coach mt_sync  (分别负责三层知识库/双轨点评、SRS牌组/远端�
 
 ### 跨平台架构边界
 
-- **100% 平台无关层**：`mt_core`、`mt_sync`、`mt_coach`（知识库、验算器、离线教练、Prompt 构造）、`mt_app` 以及全部 Dear ImGui 业务视图（`lobby_view`、`table_view`、`coach_drawer`、`memory_dojo_view`、`settings_overlay`、`tools_views`、`tile_renderer`、`theme`）。
-- **可替换平台桥接点（仅 3 处极薄适配）**：
-  1. `src/ui/main.cpp`：窗口创建与 Dear ImGui 后端初始化（当前默认接入 `imgui_impl_win32` + `imgui_impl_dx11`，可按需替换为 `imgui_impl_sdl2` / `imgui_impl_glfw` + OpenGL3 / Metal / Vulkan）；
-  2. `src/ui/file_dialog.cpp`：原生文件夹选择弹窗封装（内置 Windows `IFileOpenDialog`、macOS `osascript`、Linux `zenity` 实现）；
-  3. `src/coach/ai_coach.cpp`：流式 HTTP SSE 客户端传输层（Windows 使用系统原生 WinHTTP，类 Unix 平台可替换为 libcurl）。
+- **100% 平台无关层**：`mt_core`、`mt_sync`、`mt_coach`（知识库、验算器、离线教练、Prompt 构造）、`mt_app`（配置、控制器、语义版本解析、GitHub Release 元数据解析与 `userdata/` 更新前备份）以及全部 Dear ImGui 业务视图（`app_frame.hpp`、`lobby_view`、`table_view`、`coach_drawer`、`memory_dojo_view`、`settings_overlay`、`tools_views`、`tile_renderer`、`theme`）。
+- **可替换平台桥接点（仅 5 处极薄适配）**：
+  1. `src/ui/main.cpp`：Windows 窗口创建与 `imgui_impl_win32` + `imgui_impl_dx11` 后端；
+  2. `src/ui/main_linux.cpp`：Linux（Ubuntu/Debian GNOME）`imgui_impl_sdl2` + `imgui_impl_opengl3` 窗口与 HiDPI 后端；
+  3. `src/ui/file_dialog.cpp`：原生文件夹选择弹窗封装（内置 Windows `IFileOpenDialog`、macOS `osascript`、Linux `zenity` 实现）；
+  4. `src/coach/ai_coach.cpp`：流式 HTTP SSE 客户端传输层（Windows 使用系统原生 WinHTTP）；
+  5. `src/app/updater_platform.cpp`：GitHub Releases 更新下载、SHA-256 校验与脱离重启替换（Windows 使用 WinHTTP + CNG `bcrypt` + PowerShell；Linux 使用 `curl` + `sha256sum` + `tar` + POSIX `/bin/sh`），更新流程仅白名单覆盖程序与内置 `data/`，严格保留 `userdata/` 全部配置与进度。
 
 ## 2. 规则热切换扩展指南（`IRuleset`）
 

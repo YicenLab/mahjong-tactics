@@ -35,18 +35,20 @@ CMake 强制隔离静态库依赖，禁止任何反向或循环引用：
 1. mt_core（src/core/）：零 UI、零网络、零操作系统依赖。
 2. mt_sync（src/sync/）：仅链接 mt_core 与 nlohmann_json；严禁包含 src/coach/ 或 src/ui/ 头文件（例如 PuzzleRepository 通过整型分档码记录评判等级，不反向耦合 OfflineCoach）。
 3. mt_coach（src/coach/）：仅链接 mt_core 与 nlohmann_json（Windows 平台额外链接 winhttp 供 ai_coach.cpp 流式通信）。
-4. mt_app（src/app/）：协调 mt_core、mt_sync 与 mt_coach。
-5. mahjong_tactics（src/ui/）：链接 mt_app 与 imgui_dx11。
+4. mt_app（src/app/）：协调 mt_core、mt_sync 与 mt_coach，并承载 GitHub Releases 跨平台检查更新与保留数据自动替换模块（Windows 额外链接 winhttp 与 bcrypt，Linux 仅使用标准 POSIX 线程调用 curl / sha256sum / tar）。
+5. mahjong_tactics（src/ui/）：Windows 链接 mt_app 与 imgui_dx11，Linux（Ubuntu/Debian GNOME）链接 mt_app 与 imgui_sdl2_gl3。
 
 ### 2.2 平台代码隔离边界
 
-Win32 / DirectX 11 / 系统弹窗 / HTTP 传输代码仅允许存在于以下三个薄适配文件中：
+Win32 / DirectX 11 / SDL2 / OpenGL3 / 系统弹窗 / HTTP 传输 / 进程替换代码仅允许存在于以下薄适配文件中：
 
-- src/ui/main.cpp：窗口循环与 Win32 + DX11 后端初始化。
-- src/ui/file_dialog.cpp：原生目录选择弹窗封装。
+- src/ui/main.cpp：Windows 窗口循环与 Win32 + DX11 后端初始化。
+- src/ui/main_linux.cpp：Linux（Ubuntu/Debian GNOME）SDL2 + OpenGL3 窗口循环与 HiDPI 后端初始化。
+- src/ui/file_dialog.cpp：原生目录选择弹窗封装（Windows IFileOpenDialog、macOS osascript、Linux zenity）。
 - src/coach/ai_coach.cpp：HTTP SSE 流式客户端传输。
+- src/app/updater_platform.cpp：跨平台更新下载、SHA-256 校验与脱离子进程覆盖重启适配。
 
-其余全部 UI 文件（lobby_view.cpp、puzzle_bank_view.cpp、table_view.cpp、coach_drawer.cpp、memory_dojo_view.cpp、beginner_course_view.cpp、settings_overlay.cpp、tools_views.cpp、tile_renderer.cpp、theme.cpp）必须保持纯 Dear ImGui + mt_app，以便无缝链接进无头测试目标 mt_ui_tests。新增被测试覆盖的 UI 源文件时，须同步加入 CMakeLists.txt 的 mahjong_tactics 与 mt_ui_tests 目标中。
+其余全部 UI 文件（app_frame.hpp、lobby_view.cpp、puzzle_bank_view.cpp、table_view.cpp、coach_drawer.cpp、memory_dojo_view.cpp、beginner_course_view.cpp、settings_overlay.cpp、tools_views.cpp、tile_renderer.cpp、theme.cpp）必须保持纯 Dear ImGui + mt_app，以便无缝链接进无头测试目标 mt_ui_tests。新增被测试覆盖的 UI 源文件时，须同步加入 CMakeLists.txt 的 mahjong_tactics 与 mt_ui_tests 目标中。
 
 ## 三、领域、规则集与只读数据约束
 

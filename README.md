@@ -2,7 +2,7 @@
 
 > **牌效精算与博弈进阶**
 
-基于 C++20 + Dear ImGui 的桌面麻将何切与牌理训练应用。当前提供 Win32 + DirectX 11 启动入口，支持 Windows 触屏与小窗；手机、平板尺寸已通过无头界面测试，尚不提供原生移动安装包。
+基于 C++20 + Dear ImGui 的桌面麻将何切与牌理训练应用。当前提供 Windows（Win32 + DirectX 11）与 Linux Ubuntu/Debian GNOME（SDL2 + OpenGL3）原生桌面构建，支持 Windows 触屏与小窗；手机、平板尺寸已通过无头界面测试，尚不提供原生移动安装包。
 
 一期完整支持**四川麻将（血战/川麻）**（含实战何切、听牌速算、定缺、换三张、碰杠抉择、残局查叫）与**通用无缺麻将（108张全三门基础牌效）**实时切换，同时支持 SRS 记忆牌组背诵、自由摆牌复盘与笔记牌例自动验算，并在大厅内置麻种切换入口，通过 `IRuleset` 预留国标/广东麻将扩展槽位。
 
@@ -24,11 +24,15 @@
 - **游戏式沉浸界面与多主题**：作答前保持纯净牌桌。揭晓后，宽屏左右对照，竖屏底部显示复盘；各布局都可用「返回题目」和「查看复盘」切换，保留作答和手牌标记。点击候选可锁定进张和分析详情，鼠标悬停仍可临时预览。支持实时缩放和 7 套主题（默认「青花曜夜」）。
 - **记忆牌组与 SRS 背诵**：固定牌型闪卡 + 实战错题一键收藏，内置 SM-2 间隔重复算法与本地 JSON 存储，预留远端服务器增量同步接口 `ISyncClient` 及手动 JSON 导出/导入备份。
 
+- **应用内检查更新与保留数据升级**：支持启动时后台静默检测 [GitHub Releases](https://github.com/YicenLab/mahjong-tactics/releases)（亦可在「设置 → 记忆与同步」手动检查或关闭自动检查），发现新版本后提示并提供一键下载、SHA-256 校验与自动覆盖重启；升级前自动备份并完整保留 `userdata/` 中的设置、题库闯关记录与记忆牌组进度。
+
 ## 构建与运行（CMake + Ninja）
 
 在项目根目录下执行：
 
 ```bash
+# Ubuntu / Debian 需先安装构建依赖：
+# sudo apt-get install -y cmake ninja-build libsdl2-dev libgl-dev
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -40,10 +44,11 @@ ctest --test-dir build --output-on-failure
 # Windows
 ./build/mahjong_tactics.exe
 
-# macOS / Linux（切换对应 Dear ImGui 后端后）
+# Linux（Ubuntu / Debian GNOME）
 ./build/mahjong_tactics
 ```
 
+> 使用 GitHub Release 下载的 Linux 便携包时，可运行解压目录内的 `./install-desktop.sh` 将启动图标注册到 GNOME 应用列表。
 > 配置文件默认保存在可执行文件同级的 `userdata/config.json`，可参考 [config.example.json](config.example.json)。
 
 ## 快捷键一览
