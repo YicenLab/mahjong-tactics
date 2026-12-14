@@ -139,6 +139,9 @@ set(MT_UI_COMMON_SOURCES
     src/ui/lobby_view.cpp
     src/ui/beginner_course_view.cpp
     src/ui/puzzle_bank_view.cpp
+    src/ui/table_layout.cpp
+    src/ui/table_situation.cpp
+    src/ui/table_drills.cpp
     src/ui/table_view.cpp
     src/ui/coach_drawer.cpp
     src/ui/settings_overlay.cpp
