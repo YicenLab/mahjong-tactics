@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 using namespace mt;
 
@@ -215,4 +216,46 @@ MT_TEST(updater_config_roundtrip_and_legacy_default) {
     MT_ASSERT(reloaded.load_from_file(cfg_path));
     MT_ASSERT(!reloaded.update.auto_check_on_startup);
     MT_ASSERT_EQ(reloaded.update.github_repo, std::string("CustomOrg/custom-repo"));
+}
+
+MT_TEST(updater_apply_helper_replaces_binary_and_data_preserving_userdata) {
+    if (!updater_platform::supports_self_update()) return;
+
+    TempDir tmp("mt_apply_helper");
+    const auto app_root = tmp.path / "app";
+    const auto staging_root = tmp.path / "staging";
+    const auto package_root = staging_root / "extracted" / "mahjong-tactics";
+    const std::string exe_name =
+        (current_update_platform() == UpdatePlatform::WindowsX64) ? "mahjong_tactics.exe" : "mahjong_tactics";
+
+    write_text_file(app_root / exe_name, "old-binary-v0.1.1");
+    write_text_file(app_root / "data" / "old.txt", "stale");
+    write_text_file(app_root / "userdata" / "config.json", "{\"theme_id\":\"stealth\"}");
+    write_text_file(app_root / "userdata" / "personal_kb" / "note.md", "# my notes");
+
+    write_text_file(package_root / exe_name, "new-binary-v0.1.2");
+    write_text_file(package_root / "data" / "new.txt", "fresh");
+    write_text_file(package_root / "licenses" / "test.txt", "MIT");
+    std::filesystem::create_directories(package_root / "userdata" / "personal_kb");
+
+    std::string err;
+    MT_ASSERT(updater_platform::launch_apply_helper(app_root, package_root, staging_root, err, uint64_t{0}, false));
+
+    bool staging_cleaned = false;
+    std::error_code ec;
+    for (int i = 0; i < 300; ++i) {
+        if (!std::filesystem::exists(staging_root, ec)) {
+            staging_cleaned = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    MT_ASSERT(staging_cleaned);
+    MT_ASSERT(!std::filesystem::exists(app_root / "userdata" / "update_error.log", ec));
+    MT_ASSERT_EQ(read_text_file(app_root / exe_name), std::string("new-binary-v0.1.2"));
+    MT_ASSERT(!std::filesystem::exists(app_root / "data" / "old.txt", ec));
+    MT_ASSERT_EQ(read_text_file(app_root / "data" / "new.txt"), std::string("fresh"));
+    MT_ASSERT_EQ(read_text_file(app_root / "licenses" / "test.txt"), std::string("MIT"));
+    MT_ASSERT_EQ(read_text_file(app_root / "userdata" / "config.json"), std::string("{\"theme_id\":\"stealth\"}"));
+    MT_ASSERT_EQ(read_text_file(app_root / "userdata" / "personal_kb" / "note.md"), std::string("# my notes"));
 }

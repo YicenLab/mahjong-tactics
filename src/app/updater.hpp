@@ -167,7 +167,9 @@ bool launch_apply_helper(
     const std::filesystem::path& app_root,
     const std::filesystem::path& package_root,
     const std::filesystem::path& staging_root,
-    std::string& err_out);
+    std::string& err_out,
+    std::optional<uint64_t> wait_pid = std::nullopt,
+    bool relaunch = true);
 
 } // namespace updater_platform
 

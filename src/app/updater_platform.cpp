@@ -428,10 +428,13 @@ bool launch_apply_helper(
     const std::filesystem::path& app_root,
     const std::filesystem::path& package_root,
     const std::filesystem::path& staging_root,
-    std::string& err_out) {
-    const DWORD pid = ::GetCurrentProcessId();
+    std::string& err_out,
+    std::optional<uint64_t> wait_pid,
+    bool relaunch) {
+    const DWORD self_pid = ::GetCurrentProcessId();
+    const uint64_t target_pid = wait_pid.value_or(static_cast<uint64_t>(self_pid));
     const std::filesystem::path script_path =
-        staging_root / ("mt_apply_update_" + std::to_string(pid) + ".ps1");
+        staging_root / ("mt_apply_update_" + std::to_string(self_pid) + ".ps1");
 
     const std::string app_esc = escape_ps_single_quoted(AppConfig::path_to_utf8(app_root));
     const std::string pkg_esc = escape_ps_single_quoted(AppConfig::path_to_utf8(package_root));
@@ -440,16 +443,19 @@ bool launch_apply_helper(
     std::string script;
     script.reserve(2048);
     script += "$ErrorActionPreference = 'Stop'\r\n";
-    script += "$TargetPid = " + std::to_string(pid) + "\r\n";
     script += "$AppRoot = '" + app_esc + "'\r\n";
     script += "$PackageRoot = '" + pkg_esc + "'\r\n";
     script += "$StagingRoot = '" + stg_esc + "'\r\n";
+    if (target_pid > 0) {
+        script += "$TargetPid = " + std::to_string(target_pid) + "\r\n";
+        script +=
+            "$deadline = (Get-Date).AddSeconds(30)\r\n"
+            "while ((Get-Date) -lt $deadline) {\r\n"
+            "  if (-not (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue)) { break }\r\n"
+            "  Start-Sleep -Milliseconds 200\r\n"
+            "}\r\n";
+    }
     script +=
-        "$deadline = (Get-Date).AddSeconds(30)\r\n"
-        "while ((Get-Date) -lt $deadline) {\r\n"
-        "  if (-not (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue)) { break }\r\n"
-        "  Start-Sleep -Milliseconds 200\r\n"
-        "}\r\n"
         "$exeTarget = Join-Path $AppRoot 'mahjong_tactics.exe'\r\n"
         "$exeBak = Join-Path $AppRoot 'mahjong_tactics.exe.bak'\r\n"
         "$dataTarget = Join-Path $AppRoot 'data'\r\n"
@@ -490,8 +496,11 @@ bool launch_apply_helper(
         "  }\r\n"
         "  Copy-Item -LiteralPath (Join-Path $PackageRoot 'data') -Destination $dataTarget -Recurse -Force\r\n"
         "  if (Test-Path -LiteralPath $exeBak) { Remove-Item -LiteralPath $exeBak -Force -ErrorAction SilentlyContinue }\r\n"
-        "  if (Test-Path -LiteralPath $dataBak) { Remove-Item -LiteralPath $dataBak -Recurse -Force -ErrorAction SilentlyContinue }\r\n"
-        "  Start-Process -FilePath $exeTarget -WorkingDirectory $AppRoot\r\n"
+        "  if (Test-Path -LiteralPath $dataBak) { Remove-Item -LiteralPath $dataBak -Recurse -Force -ErrorAction SilentlyContinue }\r\n";
+    if (relaunch) {
+        script += "  Start-Process -FilePath $exeTarget -WorkingDirectory $AppRoot\r\n";
+    }
+    script +=
         "} catch {\r\n"
         "  try {\r\n"
         "    if ($swappedExe -and (Test-Path -LiteralPath $exeBak)) {\r\n"
@@ -503,8 +512,11 @@ bool launch_apply_helper(
         "    }\r\n"
         "    $ud = Join-Path $AppRoot 'userdata'\r\n"
         "    if (-not (Test-Path -LiteralPath $ud)) { New-Item -ItemType Directory -Path $ud | Out-Null }\r\n"
-        "    Add-Content -LiteralPath (Join-Path $ud 'update_error.log') -Value ('[UpdateError] ' + $_.Exception.Message)\r\n"
-        "    if (Test-Path -LiteralPath $exeTarget) { Start-Process -FilePath $exeTarget -WorkingDirectory $AppRoot }\r\n"
+        "    Add-Content -LiteralPath (Join-Path $ud 'update_error.log') -Value ('[UpdateError] ' + $_.Exception.Message)\r\n";
+    if (relaunch) {
+        script += "    if (Test-Path -LiteralPath $exeTarget) { Start-Process -FilePath $exeTarget -WorkingDirectory $AppRoot }\r\n";
+    }
+    script +=
         "  } catch {}\r\n"
         "} finally {\r\n"
         "  Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue\r\n"
@@ -532,8 +544,10 @@ bool launch_apply_helper(
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
+    // DETACHED_PROCESS causes Windows PowerShell 5.1 to exit silently before executing -File;
+    // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP keeps it headless and independent of our exit.
     if (!::CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
-                          DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                          CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi)) {
         err_out = "无法启动更新安装进程";
         return false;
     }
@@ -782,10 +796,13 @@ bool launch_apply_helper(
     const std::filesystem::path& app_root,
     const std::filesystem::path& package_root,
     const std::filesystem::path& staging_root,
-    std::string& err_out) {
-    const pid_t pid = ::getpid();
+    std::string& err_out,
+    std::optional<uint64_t> wait_pid,
+    bool relaunch) {
+    const pid_t self_pid = ::getpid();
+    const uint64_t target_pid = wait_pid.value_or(static_cast<uint64_t>(self_pid));
     const std::filesystem::path script_path =
-        staging_root / ("mt_apply_update_" + std::to_string(pid) + ".sh");
+        staging_root / ("mt_apply_update_" + std::to_string(self_pid) + ".sh");
 
     const std::string app_esc = escape_sh_single_quoted(AppConfig::path_to_utf8(app_root));
     const std::string pkg_esc = escape_sh_single_quoted(AppConfig::path_to_utf8(package_root));
@@ -794,17 +811,20 @@ bool launch_apply_helper(
     std::string script;
     script += "#!/bin/sh\n";
     script += "set -eu\n";
-    script += "TARGET_PID=" + std::to_string(pid) + "\n";
     script += "APP_ROOT='" + app_esc + "'\n";
     script += "PACKAGE_ROOT='" + pkg_esc + "'\n";
     script += "STAGING_ROOT='" + stg_esc + "'\n";
+    if (target_pid > 0) {
+        script += "TARGET_PID=" + std::to_string(target_pid) + "\n";
+        script +=
+            "i=0\n"
+            "while [ \"$i\" -lt 150 ]; do\n"
+            "  if ! kill -0 \"$TARGET_PID\" 2>/dev/null; then break; fi\n"
+            "  sleep 0.2\n"
+            "  i=$((i + 1))\n"
+            "done\n";
+    }
     script +=
-        "i=0\n"
-        "while [ \"$i\" -lt 150 ]; do\n"
-        "  if ! kill -0 \"$TARGET_PID\" 2>/dev/null; then break; fi\n"
-        "  sleep 0.2\n"
-        "  i=$((i + 1))\n"
-        "done\n"
         "EXE_TARGET=\"$APP_ROOT/mahjong_tactics\"\n"
         "EXE_BAK=\"$APP_ROOT/mahjong_tactics.bak\"\n"
         "DATA_TARGET=\"$APP_ROOT/data\"\n"
@@ -822,10 +842,14 @@ bool launch_apply_helper(
         "  fi\n"
         "  mkdir -p \"$APP_ROOT/userdata\"\n"
         "  echo \"[UpdateError] failed to apply Linux package\" >> \"$APP_ROOT/userdata/update_error.log\"\n"
-        "  rm -rf \"$STAGING_ROOT\"\n"
-        "  if [ -x \"$EXE_TARGET\" ]; then\n"
-        "    nohup \"$EXE_TARGET\" >/dev/null 2>&1 &\n"
-        "  fi\n"
+        "  rm -rf \"$STAGING_ROOT\"\n";
+    if (relaunch) {
+        script +=
+            "  if [ -x \"$EXE_TARGET\" ]; then\n"
+            "    nohup \"$EXE_TARGET\" >/dev/null 2>&1 &\n"
+            "  fi\n";
+    }
+    script +=
         "  exit 1\n"
         "}\n"
         "rm -f \"$EXE_BAK\" || rollback\n"
@@ -853,10 +877,13 @@ bool launch_apply_helper(
         "cp -r \"$PACKAGE_ROOT/data\" \"$DATA_TARGET\" || rollback\n"
         "rm -f \"$EXE_BAK\"\n"
         "rm -rf \"$DATA_BAK\"\n"
-        "rm -rf \"$STAGING_ROOT\"\n"
-        "cd \"$APP_ROOT\" || exit 1\n"
-        "nohup \"$EXE_TARGET\" >/dev/null 2>&1 &\n"
-        "exit 0\n";
+        "rm -rf \"$STAGING_ROOT\"\n";
+    if (relaunch) {
+        script +=
+            "cd \"$APP_ROOT\" || exit 1\n"
+            "nohup \"$EXE_TARGET\" >/dev/null 2>&1 &\n";
+    }
+    script += "exit 0\n";
 
     {
         std::ofstream ofs(script_path, std::ios::binary | std::ios::trunc);
@@ -934,7 +961,9 @@ bool launch_apply_helper(
     const std::filesystem::path&,
     const std::filesystem::path&,
     const std::filesystem::path&,
-    std::string& err_out) {
+    std::string& err_out,
+    std::optional<uint64_t>,
+    bool) {
     err_out = "当前平台暂不支持自动覆盖安装";
     return false;
 }
