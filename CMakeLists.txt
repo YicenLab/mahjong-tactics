@@ -133,6 +133,8 @@ endif()
 # ------------------------------------------------------------------------------
 set(MT_UI_COMMON_SOURCES
     src/ui/theme.cpp
+    src/ui/theme_fonts.cpp
+    src/ui/theme_icons.cpp
     src/ui/file_dialog.cpp
     src/ui/touch_scroll.cpp
     src/ui/tile_renderer.cpp
