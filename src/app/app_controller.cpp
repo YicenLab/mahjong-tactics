@@ -6,24 +6,42 @@
 namespace mt {
 
 AppController::AppController(std::filesystem::path app_root_dir)
-    : AppController(std::move(app_root_dir), std::random_device{}()) {}
+    : AppController(std::move(app_root_dir), std::filesystem::path{}, std::random_device{}()) {}
 
 AppController::AppController(std::filesystem::path app_root_dir, uint32_t drill_seed)
-    : app_root_(std::move(app_root_dir)), generator_(drill_seed) {
+    : AppController(std::move(app_root_dir), std::filesystem::path{}, drill_seed) {}
+
+AppController::AppController(std::filesystem::path app_root_dir, std::filesystem::path userdata_root_dir, uint32_t drill_seed)
+    : app_root_(std::move(app_root_dir)), userdata_root_(std::move(userdata_root_dir)), generator_(drill_seed) {
     config_ = AppConfig::make_default(app_root_);
-    auto ud = resolve_path(AppConfig::utf8_to_path(config_.userdata_dir));
-    config_path_ = ud / "config.json";
+    config_path_ = userdata_dir() / "config.json";
+}
+
+std::filesystem::path AppController::userdata_dir() const {
+    if (!userdata_root_.empty()) return userdata_root_;
+    return resolve_path(AppConfig::utf8_to_path(config_.userdata_dir));
 }
 
 std::filesystem::path AppController::resolve_path(const std::filesystem::path& p) const {
     if (p.empty()) return app_root_;
-    return p.is_relative() ? (app_root_ / p) : p;
+    if (!p.is_relative()) return p;
+    if (!userdata_root_.empty()) {
+        auto it = p.begin();
+        if (it != p.end() && *it == "userdata") {
+            std::filesystem::path out = userdata_root_;
+            for (++it; it != p.end(); ++it) {
+                out /= *it;
+            }
+            return out;
+        }
+    }
+    return app_root_ / p;
 }
 
 void AppController::initialize() {
     config_.load_from_file(config_path_);
 
-    auto ud = resolve_path(AppConfig::utf8_to_path(config_.userdata_dir));
+    const auto ud = userdata_dir();
     config_path_ = ud / "config.json";
 
     active_ruleset_ = RulesetRegistry::instance().get(config_.ruleset_id);
@@ -47,6 +65,12 @@ void AppController::initialize() {
 void AppController::save_config() const {
     config_.save_to_file(config_path_);
     if (sync_client_) sync_client_->update_config(config_.sync);
+}
+
+void AppController::persist_state() const {
+    save_config();
+    if (deck_repo_) deck_repo_->save();
+    if (puzzle_repo_) puzzle_repo_->save_progress();
 }
 
 void AppController::reload_knowledge_base() {

@@ -45,9 +45,12 @@ class AppController {
 public:
     explicit AppController(std::filesystem::path app_root_dir);
     AppController(std::filesystem::path app_root_dir, uint32_t drill_seed);
+    AppController(std::filesystem::path app_root_dir, std::filesystem::path userdata_root_dir,
+                  uint32_t drill_seed = std::random_device{}());
 
     void initialize();
     void save_config() const;
+    void persist_state() const;
     void reload_knowledge_base();
     void reload_puzzle_bank();
     void switch_ruleset(const std::string& ruleset_id);
@@ -94,6 +97,7 @@ public:
 
     // Accessors
     const std::filesystem::path& app_root() const { return app_root_; }
+    std::filesystem::path userdata_dir() const;
     std::filesystem::path resolve_path(const std::filesystem::path& p) const;
     AppConfig& config() { return config_; }
     const AppConfig& config() const { return config_; }
@@ -143,6 +147,7 @@ private:
     void record_stat(DrillMode mode, VerdictGrade grade);
 
     std::filesystem::path app_root_;
+    std::filesystem::path userdata_root_;
     std::filesystem::path config_path_;
     AppConfig config_;
 

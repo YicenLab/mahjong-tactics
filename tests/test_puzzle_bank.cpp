@@ -313,3 +313,41 @@ MT_TEST(puzzle_repository_custom_private_bank_override_and_fallback) {
         MT_ASSERT_EQ(app.puzzle_repo().all_puzzles().size(), builtin_count);
     }
 }
+
+MT_TEST(app_controller_split_asset_and_userdata_roots) {
+    using namespace mt;
+    PuzzleTestTempDir temp;
+    const auto asset_root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    const auto writable_ud = temp.root / "sandbox_docs" / "userdata";
+
+    std::string answered_id;
+    {
+        AppController app(asset_root, writable_ud, 42u);
+        app.initialize();
+        MT_ASSERT_EQ(app.userdata_dir(), writable_ud);
+        MT_ASSERT_EQ(app.resolve_path("userdata/personal_kb"), writable_ud / "personal_kb");
+        MT_ASSERT_EQ(app.resolve_path("data/puzzles"), asset_root / "data" / "puzzles");
+        MT_ASSERT(!app.puzzle_repo().is_custom_bank_active());
+        MT_ASSERT(app.puzzle_repo().all_puzzles().size() >= 5u);
+        MT_ASSERT(app.knowledge_base().diagnostics().general_entry_count > 0);
+
+        app.start_puzzle_level("");
+        const auto hand = app.current_scenario().self_hand.to_sorted_tiles();
+        MT_ASSERT(!hand.empty());
+        answered_id = app.current_scenario().curated_puzzle_id;
+        MT_ASSERT(!answered_id.empty());
+        app.submit_discard(hand.front());
+        app.config().ui_scale = 1.25f;
+        app.persist_state();
+    }
+
+    MT_ASSERT(std::filesystem::exists(writable_ud / "config.json"));
+    MT_ASSERT(std::filesystem::exists(writable_ud / "puzzle_progress.json"));
+    {
+        AppController reloaded(asset_root, writable_ud, 42u);
+        reloaded.initialize();
+        MT_ASSERT(std::abs(reloaded.config().ui_scale - 1.25f) < 0.01f);
+        const auto prog = reloaded.puzzle_repo().get_progress(answered_id);
+        MT_ASSERT(prog.attempts >= 1);
+    }
+}
