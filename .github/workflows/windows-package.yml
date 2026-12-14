@@ -55,11 +55,14 @@ jobs:
       - name: Stage portable package
         run: |
           $build = 'build-ci-windows/Release'
-          $package = 'build-ci-windows/portable'
+          $stageRoot = 'build-ci-windows/portable'
+          $package = 'build-ci-windows/portable/mahjong-tactics'
           $dist = 'build-ci-windows/dist'
-          if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
+          if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
           if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
           New-Item -ItemType Directory -Path $package | Out-Null
+          New-Item -ItemType Directory -Path "$package/userdata/personal_kb" | Out-Null
+          New-Item -ItemType Directory -Path "$package/userdata/puzzles" | Out-Null
           New-Item -ItemType Directory -Path $dist | Out-Null
 
           Copy-Item -LiteralPath "$build/mahjong_tactics.exe", "$build/config.example.json", 'README.md' -Destination $package
@@ -71,8 +74,20 @@ jobs:
           Copy-Item -LiteralPath 'third_party/nlohmann/LICENSE.MIT' -Destination (Join-Path $licenses.FullName 'nlohmann-json.txt')
           Copy-Item -LiteralPath 'data/fonts/OFL.txt' -Destination (Join-Path $licenses.FullName 'TacticsSansSC-OFL.txt')
 
-          $zip = "$dist/mahjong-tactics-windows-x64.zip"
-          Compress-Archive -Path "$package/*" -DestinationPath $zip -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Join-Path (Resolve-Path $dist).Path 'mahjong-tactics-windows-x64.zip'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $stageRoot).Path, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entryNames = $archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
+            foreach ($req in @('mahjong-tactics/mahjong_tactics.exe', 'mahjong-tactics/userdata/personal_kb/', 'mahjong-tactics/userdata/puzzles/')) {
+              if ($entryNames -notcontains $req) {
+                throw "Missing expected zip entry: $req"
+              }
+            }
+          } finally {
+            $archive.Dispose()
+          }
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $dist).Path 'mahjong-tactics-windows-x64.zip.sha256'), "$hash  mahjong-tactics-windows-x64.zip`n", (New-Object System.Text.UTF8Encoding($false)))
 

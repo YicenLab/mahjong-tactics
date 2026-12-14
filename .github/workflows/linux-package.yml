@@ -58,10 +58,11 @@ jobs:
         run: |
           set -euo pipefail
           build="build-ci-linux"
-          package="build-ci-linux/portable"
+          stage_root="build-ci-linux/portable"
+          package="$stage_root/mahjong-tactics"
           dist="build-ci-linux/dist"
-          rm -rf "$package" "$dist"
-          mkdir -p "$package/licenses" "$dist"
+          rm -rf "$stage_root" "$dist"
+          mkdir -p "$package/licenses" "$package/userdata/personal_kb" "$package/userdata/puzzles" "$dist"
 
           cp "$build/mahjong_tactics" "$package/"
           chmod 0755 "$package/mahjong_tactics"
@@ -99,7 +100,14 @@ jobs:
           EOF
           chmod 0755 "$package/install-desktop.sh"
 
-          tar -czf "$dist/mahjong-tactics-linux-x64.tar.gz" -C "$package" .
+          tar -czf "$dist/mahjong-tactics-linux-x64.tar.gz" -C "$stage_root" mahjong-tactics
+          entries="$(tar -tzf "$dist/mahjong-tactics-linux-x64.tar.gz")"
+          for req in "mahjong-tactics/mahjong_tactics" "mahjong-tactics/userdata/personal_kb/" "mahjong-tactics/userdata/puzzles/"; do
+            if ! printf '%s\n' "$entries" | grep -Fxq "$req"; then
+              echo "Missing expected archive entry: $req" >&2
+              exit 1
+            fi
+          done
           (cd "$dist" && sha256sum mahjong-tactics-linux-x64.tar.gz > mahjong-tactics-linux-x64.tar.gz.sha256)
 
       - name: Upload portable package
