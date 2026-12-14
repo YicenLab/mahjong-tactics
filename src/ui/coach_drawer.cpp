@@ -1,5 +1,5 @@
 #include "ui/coach_drawer.hpp"
-#include "ui/review_widgets.hpp"
+#include "ui/ui_widgets.hpp"
 #include "ui/tile_renderer.hpp"
 
 #include <algorithm>
@@ -13,30 +13,15 @@ namespace {
 char g_followup_buf[256] = "";
 bool g_show_all_candidates = false;
 
-using review_widgets::small_font;
-using review_widgets::bold_font;
-using review_widgets::wrapped;
-using review_widgets::heading;
-using review_widgets::action_height;
-
-void gap(float logical_px) {
-    ImGui::Dummy(ImVec2(0.0f, logical_px * LayoutContext::current().density));
-}
-
-// Auto-height cards have no scroll of their own. Long passages use the drawer's one reading axis.
-void begin_card(const char* id, const ImVec4& bg) {
-    const auto d = LayoutContext::current().density;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * d, 10.0f * d));
-    ImGui::BeginChild(id, ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleVar();
-}
-
-void end_card() {
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-}
+using widgets::small_font;
+using widgets::bold_font;
+using widgets::wrapped;
+using widgets::heading;
+using widgets::action_height;
+using widgets::begin_card;
+using widgets::end_card;
+using widgets::next_fits;
+using widgets::vertical_gap;
 
 // A long topic/source badge becomes wrapped text rather than a clipped, fixed-width pill.
 void source_badge(const std::string& label, const ImVec4& color) {
@@ -47,11 +32,6 @@ void source_badge(const std::string& label, const ImVec4& color) {
         wrapped(color, label);
     }
     ImGui::PopFont();
-}
-
-bool next_fits(float next_width) {
-    const float edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + next_width <= edge;
 }
 
 void render_verdict(const OfflineReview& rev) {
@@ -72,7 +52,7 @@ void render_verdict(const OfflineReview& rev) {
         ImGui::PopFont();
     }
     end_card();
-    gap(8.0f);
+    vertical_gap(8.0f);
 }
 
 void render_puzzle_note(const TableScenario& sc) {
@@ -474,7 +454,7 @@ void render_ai(AppController& app) {
     if (!snap.current_stream_buffer.empty()) wrapped(p.ink_primary, snap.current_stream_buffer);
     else if (snap.is_streaming) wrapped(p.ink_secondary, "正在结合精确牌理数据与笔记生成讲解...");
     if (!snap.is_streaming && !snap.visible_history.empty()) {
-        gap(6.0f);
+        vertical_gap(6.0f);
         const float send_w = std::min(w, std::max(ctx.min_tap_target(), ImGui::CalcTextSize("发送").x + 2.0f * ImGui::GetStyle().FramePadding.x));
         const bool stack = w - send_w - ImGui::GetStyle().ItemSpacing.x < 10.0f * ImGui::GetFontSize();
         ImGui::SetNextItemWidth(stack ? w : w - send_w - ImGui::GetStyle().ItemSpacing.x);
@@ -524,12 +504,12 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
             render_candidates(app, rev, narrow);
         }
         if (!sc.curated_explanation.empty()) {
-            gap(10.0f);
+            vertical_gap(10.0f);
             render_puzzle_note(sc);
         }
-        gap(10.0f);
+        vertical_gap(10.0f);
         render_citations(rev);
-        gap(8.0f);
+        vertical_gap(8.0f);
         ImGui::Separator();
         ImGui::Spacing();
         render_ai(app);

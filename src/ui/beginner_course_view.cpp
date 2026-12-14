@@ -6,6 +6,7 @@
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/tile_renderer.hpp"
+#include "ui/ui_widgets.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -33,9 +34,7 @@ struct StudyGuideState {
 
 StudyGuideState g_guide;
 
-ImFont* safe_font(ImFont* f) {
-    return f ? f : ImGui::GetFont();
-}
+inline ImFont* safe_font(ImFont* f) { return widgets::font_or_default(f); }
 
 void ensure_cache(const AppController& app) {
     if (g_guide.owner != &app) {

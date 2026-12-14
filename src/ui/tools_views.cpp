@@ -1,5 +1,5 @@
 #include "ui/tools_views.hpp"
-#include "ui/review_widgets.hpp"
+#include "ui/ui_widgets.hpp"
 #include "ui/tile_renderer.hpp"
 
 #include <algorithm>
@@ -20,15 +20,12 @@ bool g_custom_remove = false;
 std::string g_custom_error;
 int g_audit_filter = 0; // 0=全部, 1=雀理手札, 2=通用进阶
 
-using review_widgets::small_font;
-using review_widgets::bold_font;
-using review_widgets::wrapped;
-using review_widgets::heading;
-using review_widgets::action_height;
-
-float button_width(const char* label) {
-    return std::max(LayoutContext::current().min_tap_target(), ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f);
-}
+using widgets::small_font;
+using widgets::bold_font;
+using widgets::wrapped;
+using widgets::heading;
+using widgets::action_height;
+using widgets::button_width;
 
 // Use the canvas work area (already inset by the host). Reserve both edge controls before placing the title.
 void draw_scene_header(AppController& app, const char* title, const char* short_title, const char* tag) {

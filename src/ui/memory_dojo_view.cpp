@@ -4,6 +4,7 @@
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/tile_renderer.hpp"
+#include "ui/ui_widgets.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -27,9 +28,7 @@ std::string g_selected_deck_id;
 DojoMode g_dojo_mode = DojoMode::Flashcards;
 bool g_card_flipped = false;
 
-ImFont* safe_font(ImFont* f) {
-    return f ? f : ImGui::GetFont();
-}
+inline ImFont* safe_font(ImFont* f) { return widgets::font_or_default(f); }
 
 bool deck_has_any_progress(const AppController& app, const std::string& deck_id) {
     for (const auto& card : app.deck_repo().list_cards(deck_id)) {

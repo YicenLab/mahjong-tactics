@@ -1,7 +1,7 @@
 #include "ui/table_view.hpp"
 #include "ui/coach_drawer.hpp"
 #include "ui/layout_context.hpp"
-#include "ui/review_widgets.hpp"
+#include "ui/ui_widgets.hpp"
 #include "ui/theme.hpp"
 #include "ui/tile_renderer.hpp"
 
@@ -14,11 +14,15 @@
 namespace mt::ui {
 namespace {
 
-using review_widgets::small_font;
-using review_widgets::bold_font;
-using review_widgets::wrapped;
-using review_widgets::action_height;
-float action_height(float preferred) { return std::max(preferred, review_widgets::action_height()); }
+using widgets::small_font;
+using widgets::bold_font;
+using widgets::wrapped;
+using widgets::action_height;
+using widgets::button_width;
+using widgets::item_end_local;
+bool choose(const char* label, float w, float h, bool primary = false, bool selected = false) {
+    return widgets::felt_button(label, w, h, primary, selected);
+}
 
 constexpr int kSelfRiver = 3;
 enum class ReviewLayout { Split, BottomSheet, SideOverlay, FullPage }; // Presentation, not round state.
@@ -55,27 +59,6 @@ void mark_stage_content(float top_outset = 0.0f) {
     auto lo = ImGui::GetItemRectMin();
     lo.y -= top_outset;
     state.over_stage_content |= ImGui::IsMouseHoveringRect(lo, ImGui::GetItemRectMax());
-}
-
-bool choose(const char* label, float w, float h, bool primary = false, bool selected = false) {
-    const auto& p = palette();
-    ImGui::PushStyleColor(ImGuiCol_Button, primary ? p.accent_primary : selected ? p.sem_accept_bg : p.felt_card_bg);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, primary ? p.accent_hover : p.felt_card_hover);
-    ImGui::PushStyleColor(ImGuiCol_Text, primary ? p.accent_ink : selected ? p.sem_acceptable : p.felt_text_main);
-    const bool pressed = accepted_tap(ImGui::Button(label, {w, h}));
-    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    ImGui::PopStyleColor(3);
-    return pressed;
-}
-
-float button_width(const char* text, float pad = 0.0f) {
-    return std::ceil(std::max(LayoutContext::current().min_tap_target(),
-        ImGui::CalcTextSize(text, nullptr, true).x + (pad > 0.0f ? pad : 2.0f * ImGui::GetStyle().FramePadding.x)));
-}
-
-ImVec2 item_end_local() {
-    const auto p = ImGui::GetItemRectMax(), o = ImGui::GetWindowPos();
-    return {p.x - o.x + ImGui::GetScrollX(), p.y - o.y + ImGui::GetScrollY()};
 }
 
 void center_line(const std::string& text, float width, const ImVec4& color) {

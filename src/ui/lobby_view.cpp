@@ -4,6 +4,7 @@
 #include "ui/layout_context.hpp"
 #include "ui/memory_dojo_view.hpp"
 #include "ui/theme.hpp"
+#include "ui/ui_widgets.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,7 +21,7 @@ bool g_drill_drawer_open = false;
 int g_selected_phase = 0; // 0=不限, 1=序盘, 2=中盘, 3=尾盘
 bool g_force_threat = false;
 
-ImFont* font_or_default(ImFont* font) { return font ? font : ImGui::GetFont(); }
+using widgets::font_or_default;
 ImU32 color(ImVec4 c) { return ImGui::ColorConvertFloat4ToU32(c); }
 ImVec2 measure(ImFont* font, const char* text, float wrap = 0.0f) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, wrap, text);

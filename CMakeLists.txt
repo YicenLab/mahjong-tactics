@@ -206,18 +206,7 @@ add_executable(mt_ui_tests
     tests/test_ui_glyphs.cpp
     tests/test_beginner_course_view.cpp
     tests/test_mobile_adaptation.cpp
-    src/ui/tools_views.cpp
-    src/ui/settings_overlay.cpp
-    src/ui/file_dialog.cpp
-    src/ui/beginner_course_view.cpp
-    src/ui/memory_dojo_view.cpp
-    src/ui/puzzle_bank_view.cpp
-    src/ui/lobby_view.cpp
-    src/ui/table_view.cpp
-    src/ui/coach_drawer.cpp
-    src/ui/theme.cpp
-    src/ui/touch_scroll.cpp
-    src/ui/tile_renderer.cpp
+    ${MT_UI_COMMON_SOURCES}
 )
 target_include_directories(mt_ui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(mt_ui_tests PRIVATE mt_app imgui_headless)

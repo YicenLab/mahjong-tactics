@@ -2,6 +2,7 @@
 #include "ui/file_dialog.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/theme.hpp"
+#include "ui/ui_widgets.hpp"
 
 #include <algorithm>
 #include <array>
@@ -54,7 +55,9 @@ void save_settings(AppController& app) {
     app.settings_open = false;
 }
 
-ImFont* font_or_default(ImFont* f) { return f ? f : ImGui::GetFont(); }
+using widgets::font_or_default;
+using widgets::action_height;
+using widgets::same_line_if_fits;
 ImU32 color(ImVec4 c) { return ImGui::ColorConvertFloat4ToU32(c); }
 float wrap_height(ImFont* f, const char* text, float width) {
     return f->CalcTextSizeA(f->FontSize, FLT_MAX, std::max(1.0f, width), text).y;
@@ -115,9 +118,6 @@ std::string widget_label(const char* label, float room, const char* stable_id = 
 float natural_button_width(const char* label) {
     return std::max(LayoutContext::current().min_tap_target(), ImGui::CalcTextSize(label, nullptr, true).x + 2.0f * ImGui::GetStyle().FramePadding.x);
 }
-float action_height(float preferred = 0.0f) {
-    return std::max({preferred, ImGui::GetFrameHeight(), LayoutContext::current().min_tap_target()});
-}
 bool action(const char* label, float max_width, float preferred_h = 0.0f, bool fill = false) {
     const auto& style = ImGui::GetStyle();
     const float w = std::max(1.0f, fill ? max_width : std::min(max_width, natural_button_width(label)));
@@ -126,12 +126,6 @@ bool action(const char* label, float max_width, float preferred_h = 0.0f, bool f
     const bool clicked = accepted_tap(ImGui::Button(wrapped.c_str(), ImVec2(w, h)));
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     return clicked;
-}
-
-// Stay on the previous line only when the next widget (including its padding) fits.
-void same_line_if_fits(float width, float gap) {
-    if (ImGui::GetItemRectMax().x + gap + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
-        ImGui::SameLine(0.0f, gap);
 }
 
 void push_touch_padding() {

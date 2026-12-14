@@ -1,6 +1,7 @@
 #include "ui/puzzle_bank_view.hpp"
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
+#include "ui/ui_widgets.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -14,9 +15,7 @@ namespace {
 
 PuzzleFilter g_selected_filter = PuzzleFilter::All;
 
-ImFont* safe_font(ImFont* f) {
-    return f ? f : ImGui::GetFont();
-}
+inline ImFont* safe_font(ImFont* f) { return widgets::font_or_default(f); }
 
 struct FilterSpec {
     PuzzleFilter filter;
