@@ -2,7 +2,6 @@ name: Linux x64 portable package (Ubuntu/Debian GNOME)
 
 on:
   push:
-    branches: [develop]
     tags: ['v*']
   workflow_dispatch:
 
