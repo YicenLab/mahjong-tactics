@@ -1046,3 +1046,79 @@ MT_TEST(stealth_theme_layout_and_tiles_without_overflow) {
     }
     ui::set_theme("indigo_night");
 }
+
+MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
+    // 1. Compact windowed review (524x711, Mouse, CompactPortrait, curated puzzle)
+    {
+        Screen s({"WindowedCompact", 524, 711, 1.00f, PointerMode::Mouse, ViewportClass::CompactPortrait});
+        s.phase("WindowedCompact/curated review");
+        s.app.start_puzzle_level("");
+        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
+        s.require(s.app.scene() == AppScene::MatchTable && s.app.is_curated_puzzle_active() && !hand.empty(),
+                  "failed to start curated puzzle");
+        s.app.submit_discard(hand.front());
+        s.require(s.app.has_revealed(), "failed to reveal review");
+        s.inspect("##coach_drawer", 14);
+        auto* tray = s.window("##ukeire_tray");
+        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), "ukeire tray missing painted tiles");
+        s.expect(tray->Size.y >= 70.0f, "ukeire tray collapsed to text-only on 524x711",
+                 std::to_string(tray->Size.y));
+        const auto log = s.frame(true);
+        s.expect(log.find("切 ") != log.npos && log.find("进张") != log.npos, "ukeire tray missing summary text");
+        s.settle();
+        const auto& cands = s.app.current_review().analysis.candidates;
+        s.require(!cands.empty(), "review missing candidates");
+        auto* drawer = s.window("##coach_drawer");
+        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
+        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
+                 "first candidate row pushed below fold in compact drawer",
+                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        s.require(s.find_window("##puzzle_note_card") != nullptr, "curated puzzle note card missing");
+        s.finish();
+    }
+
+    // 2. Medium desktop window (960x720, Mouse, MediumTablet, curated puzzle)
+    {
+        Screen s({"DesktopMediumWindow", 960, 720, 1.00f, PointerMode::Mouse, ViewportClass::MediumTablet});
+        s.phase("DesktopMediumWindow/curated review");
+        s.app.start_puzzle_level("");
+        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
+        s.require(s.app.scene() == AppScene::MatchTable && !hand.empty(), "failed to start curated puzzle");
+        s.app.submit_discard(hand.front());
+        s.inspect("##coach_drawer", 14);
+        const auto stage = s.window("##table_stage")->Rect();
+        const auto panel = s.window("##review_panel")->Rect();
+        const auto safe = s.safe_rect();
+        s.expect(near(stage.Max.x, panel.Min.x, 2.0f) && near(panel.GetHeight(), safe.GetHeight(), 2.0f),
+                 "medium desktop window did not use side-by-side split review",
+                 describe(stage) + " vs " + describe(panel));
+        s.require(s.find_window("##ukeire_tray") != nullptr, "missing ukeire tray in medium split");
+        s.finish();
+    }
+
+    // 3. Wide fullscreen desktop (1920x1009, Mouse, ExpandedDesktop, curated puzzle)
+    {
+        Screen s({"DesktopWideFullscreen", 1920, 1009, 1.00f, PointerMode::Mouse, ViewportClass::ExpandedDesktop});
+        s.phase("DesktopWideFullscreen/curated review");
+        s.app.start_puzzle_level("");
+        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
+        s.require(s.app.scene() == AppScene::MatchTable && !hand.empty(), "failed to start curated puzzle");
+        s.app.submit_discard(hand.front());
+        s.inspect("##coach_drawer", 14);
+        const auto stage = s.window("##table_stage")->Rect();
+        const auto panel = s.window("##review_panel")->Rect();
+        s.expect(panel.GetWidth() >= 700.0f && stage.GetWidth() > panel.GetWidth(),
+                 "wide fullscreen split proportions unbalanced",
+                 describe(stage) + " vs " + describe(panel));
+        const auto card = s.window("##puzzle_stage_card")->Rect();
+        const auto tray = s.window("##ukeire_tray")->Rect();
+        const auto next_btn = s.item("###table_next", "##table_stage");
+        s.expect(tray.Min.y >= card.Max.y && tray.Min.y - card.Max.y < 80.0f,
+                 "excessive vertical gap between puzzle card and ukeire tray",
+                 describe(card) + " vs " + describe(tray));
+        s.expect(next_btn.rect.Min.y >= tray.Max.y && next_btn.rect.Min.y - tray.Max.y < 180.0f,
+                 "excessive vertical gap between ukeire tray, hand tiles, and actions",
+                 describe(tray) + " vs " + describe(next_btn.rect));
+        s.finish();
+    }
+}
