@@ -33,35 +33,19 @@ using course_detail::secondary_action;
 using course_detail::styled_button;
 using course_detail::wrapped_text;
 
-struct StudyGuideState {
-    const AppController* owner = nullptr;
-    std::optional<uint64_t> generation;
-    std::unordered_map<std::string, std::vector<BeginnerLesson>> lessons_by_deck;
-    std::unordered_map<std::string, size_t> selected_by_deck;
-    std::string active_deck_id;
-    BeginnerQuiz quiz;
-    bool reset_quiz_scroll = false;
-};
-
-StudyGuideState g_guide;
-
-void ensure_cache(const AppController& app) {
-    if (g_guide.owner != &app) {
-        g_guide = {};
-        g_guide.owner = &app;
-    }
-    if (g_guide.generation != app.kb_generation()) {
+void ensure_cache(const AppController& app, StudyGuideUiState& guide) {
+    if (guide.generation != app.kb_generation()) {
         std::unordered_map<std::string, std::string> prev_files;
-        for (const auto& [did, lessons] : g_guide.lessons_by_deck) {
-            auto it = g_guide.selected_by_deck.find(did);
-            if (it != g_guide.selected_by_deck.end() && it->second < lessons.size()) {
+        for (const auto& [did, lessons] : guide.lessons_by_deck) {
+            auto it = guide.selected_by_deck.find(did);
+            if (it != guide.selected_by_deck.end() && it->second < lessons.size()) {
                 prev_files[did] = lessons[it->second].source_file;
             }
         }
-        g_guide.lessons_by_deck.clear();
-        g_guide.selected_by_deck.clear();
+        guide.lessons_by_deck.clear();
+        guide.selected_by_deck.clear();
         for (const auto& [did, file] : prev_files) {
-            auto& rebuilt = g_guide.lessons_by_deck[did] = build_deck_lessons(app.knowledge_base(), did);
+            auto& rebuilt = guide.lessons_by_deck[did] = build_deck_lessons(app.knowledge_base(), did);
             size_t idx = 0;
             for (size_t i = 0; i < rebuilt.size(); ++i) {
                 if (rebuilt[i].source_file == file) {
@@ -69,20 +53,21 @@ void ensure_cache(const AppController& app) {
                     break;
                 }
             }
-            g_guide.selected_by_deck[did] = idx;
+            guide.selected_by_deck[did] = idx;
         }
-        g_guide.quiz.start(0);
-        g_guide.generation = app.kb_generation();
+        guide.quiz.start(0);
+        guide.generation = app.kb_generation();
     }
 }
 
 const std::vector<BeginnerLesson>& get_deck_lessons(const AppController& app, const std::string& deck_id) {
-    ensure_cache(app);
-    auto it = g_guide.lessons_by_deck.find(deck_id);
-    if (it == g_guide.lessons_by_deck.end()) {
-        it = g_guide.lessons_by_deck.emplace(deck_id, build_deck_lessons(app.knowledge_base(), deck_id)).first;
+    auto& guide = ui_state_for(app).study_guide;
+    ensure_cache(app, guide);
+    auto it = guide.lessons_by_deck.find(deck_id);
+    if (it == guide.lessons_by_deck.end()) {
+        it = guide.lessons_by_deck.emplace(deck_id, build_deck_lessons(app.knowledge_base(), deck_id)).first;
     }
-    size_t& sel = g_guide.selected_by_deck[deck_id];
+    size_t& sel = guide.selected_by_deck[deck_id];
     if (sel >= it->second.size()) sel = 0;
     return it->second;
 }
@@ -257,8 +242,9 @@ void draw_lesson(AppController& app,
 
         ImGui::BeginDisabled(lesson.flashcards.empty());
         if (primary_action("本课自测", ImVec2(primary_w, btn_h))) {
-            g_guide.quiz.start(lesson.flashcards.size());
-            g_guide.reset_quiz_scroll = true;
+            auto& guide = ui_state_for(app).study_guide;
+            guide.quiz.start(lesson.flashcards.size());
+            guide.reset_quiz_scroll = true;
         }
         ImGui::EndDisabled();
 
@@ -297,11 +283,14 @@ void draw_quiz(AppController& app,
                size_t& selected,
                float gap,
                const std::function<void()>& on_switch_to_srs) {
+    auto& ui = ui_state_for(app);
+    auto& guide = ui.study_guide;
+    const auto& ov = ui.overlays;
     const auto& pal = palette();
     const auto& lesson = lessons[selected];
     const float s = std::clamp(ui_scale(), 1.0f, 1.35f);
     const bool is_beginner = (deck_id == "deck_builtin_beginner");
-    if (std::exchange(g_guide.reset_quiz_scroll, false)) ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
+    if (std::exchange(guide.reset_quiz_scroll, false)) ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
 
     const float pad_x = std::min(28.0f, ImGui::GetContentRegionAvail().x * 0.06f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad_x, gap * 1.4f));
@@ -309,9 +298,9 @@ void draw_quiz(AppController& app,
         const float avail = ImGui::GetContentRegionAvail().x;
         const float btn_h = std::max(44.0f, safe_font(fonts().body)->FontSize * 2.2f);
 
-        if (g_guide.quiz.complete()) {
-            const auto total = g_guide.quiz.total();
-            const auto correct = g_guide.quiz.correct();
+        if (guide.quiz.complete()) {
+            const auto total = guide.quiz.total();
+            const auto correct = guide.quiz.correct();
             const bool all_good = (correct == total && total > 0);
 
             ImGui::Dummy(ImVec2(0.0f, gap * 1.5f));
@@ -344,16 +333,16 @@ void draw_quiz(AppController& app,
                 const char* next_lbl = is_beginner ? "进入下一课 →" : "进入下一篇 →";
                 if (primary_action(next_lbl, ImVec2(w1, btn_h))) {
                     ++selected;
-                    g_guide.quiz.start(0);
+                    guide.quiz.start(0);
                 }
             } else if (is_beginner) {
                 if (primary_action("开始实战练习 →", ImVec2(w1, btn_h))) {
-                    g_guide.quiz.start(0);
+                    guide.quiz.start(0);
                     app.start_drill(DrillMode::RandomMatch, PhaseFilter::Any, false);
                 }
             } else if (on_switch_to_srs) {
                 if (primary_action("进入整组闪卡复习 →", ImVec2(w1, btn_h))) {
-                    g_guide.quiz.start(0);
+                    guide.quiz.start(0);
                     on_switch_to_srs();
                 }
             }
@@ -362,11 +351,11 @@ void draw_quiz(AppController& app,
             else ImGui::Dummy(ImVec2(0.0f, 8.0f));
 
             if (secondary_action("重测本课", ImVec2(w2, btn_h))) {
-                g_guide.quiz.start(lesson.flashcards.size());
-                g_guide.reset_quiz_scroll = true;
+                guide.quiz.start(lesson.flashcards.size());
+                guide.reset_quiz_scroll = true;
             }
         } else {
-            const size_t idx = g_guide.quiz.answered();
+            const size_t idx = guide.quiz.answered();
             const auto& card = lesson.flashcards[idx];
             const auto prog = app.deck_repo().get_progress(card.uuid);
 
@@ -386,10 +375,9 @@ void draw_quiz(AppController& app,
 
             ImGui::Dummy(ImVec2(0.0f, gap * 1.6f));
 
-            const auto& ov = ui_state_for(app).overlays;
             const bool shortcuts_allowed = !ov.settings_open && !ov.pause_menu_open && !ov.ruleset_picker_open;
 
-            if (g_guide.quiz.revealed()) {
+            if (guide.quiz.revealed()) {
                 ImGui::Separator();
                 ImGui::Dummy(ImVec2(0.0f, gap * 1.2f));
 
@@ -433,15 +421,15 @@ void draw_quiz(AppController& app,
 
                 if (chose_good || chose_again) {
                     app.grade_memory_card(card.uuid, chose_good ? ReviewGrade::Good : ReviewGrade::Again);
-                    g_guide.quiz.answer(chose_good);
-                    g_guide.reset_quiz_scroll = true;
+                    guide.quiz.answer(chose_good);
+                    guide.reset_quiz_scroll = true;
                 }
             } else {
                 const float bw = std::min(avail, 220.0f * s);
                 const bool clicked = primary_action(LayoutContext::current().show_shortcuts() ? "显示答案 (Space)" : "显示答案",
                                                     ImVec2(bw, btn_h));
                 const bool space = shortcuts_allowed && ImGui::IsKeyPressed(ImGuiKey_Space, false);
-                if (clicked || space) g_guide.quiz.reveal();
+                if (clicked || space) guide.quiz.reveal();
             }
         }
     }
@@ -454,13 +442,14 @@ void draw_quiz(AppController& app,
 void reset_study_guide_view(const AppController& app,
                             const std::string& deck_id,
                             const std::string& jump_to_source_doc) {
-    g_guide.active_deck_id = deck_id;
-    g_guide.quiz.start(0);
+    auto& guide = ui_state_for(app).study_guide;
+    guide.active_deck_id = deck_id;
+    guide.quiz.start(0);
     const auto& lessons = get_deck_lessons(app, deck_id);
     if (!jump_to_source_doc.empty()) {
         for (size_t i = 0; i < lessons.size(); ++i) {
             if (lessons[i].source_file == jump_to_source_doc) {
-                g_guide.selected_by_deck[deck_id] = i;
+                guide.selected_by_deck[deck_id] = i;
                 break;
             }
         }
@@ -478,13 +467,14 @@ std::size_t beginner_lesson_count(const AppController& app) {
 void render_study_guide_content(AppController& app,
                                 const std::string& deck_id,
                                 const std::function<void()>& on_switch_to_srs) {
-    if (g_guide.active_deck_id != deck_id) {
-        g_guide.active_deck_id = deck_id;
-        g_guide.quiz.start(0);
+    auto& guide = ui_state_for(app).study_guide;
+    if (guide.active_deck_id != deck_id) {
+        guide.active_deck_id = deck_id;
+        guide.quiz.start(0);
     }
 
     const auto& lessons = get_deck_lessons(app, deck_id);
-    size_t& selected = g_guide.selected_by_deck[deck_id];
+    size_t& selected = guide.selected_by_deck[deck_id];
     if (selected >= lessons.size()) selected = 0;
 
     const auto& pal = palette();
@@ -511,14 +501,14 @@ void render_study_guide_content(AppController& app,
             ImGui::EndGroup();
         } else {
             bool exited_quiz = false;
-            if (g_guide.quiz.total() != 0) {
+            if (guide.quiz.total() != 0) {
                 const auto& lesson = lessons[selected];
                 ImGui::SetCursorPos(ImVec2(chrome_pad_x, 12.0f));
                 ImGui::BeginGroup();
 
                 const float back_h = std::max(30.0f, small_font->FontSize + 10.0f);
                 if (secondary_action("返回本课", ImVec2(0.0f, back_h))) {
-                    g_guide.quiz.start(0);
+                    guide.quiz.start(0);
                     exited_quiz = true;
                 }
                 const std::string header_label = lesson.title + " · 本课自测";
@@ -538,17 +528,17 @@ void render_study_guide_content(AppController& app,
 
                 ImGui::Dummy(ImVec2(0.0f, 8.0f));
                 ImGui::PushFont(small_font);
-                if (g_guide.quiz.complete()) {
+                if (guide.quiz.complete()) {
                     ImGui::TextColored(pal.sem_optimal, "自测已完成   ·   答对 %zu / %zu 题",
-                                       g_guide.quiz.correct(), g_guide.quiz.total());
+                                       guide.quiz.correct(), guide.quiz.total());
                 } else {
                     ImGui::TextColored(pal.ink_secondary, "第 %zu / %zu 题   ·   本轮已掌握 %zu 题",
-                                       g_guide.quiz.answered() + 1, g_guide.quiz.total(), g_guide.quiz.correct());
+                                       guide.quiz.answered() + 1, guide.quiz.total(), guide.quiz.correct());
                 }
                 ImGui::PopFont();
 
-                const float ratio = g_guide.quiz.total() > 0
-                                        ? static_cast<float>(g_guide.quiz.answered()) / static_cast<float>(g_guide.quiz.total())
+                const float ratio = guide.quiz.total() > 0
+                                        ? static_cast<float>(guide.quiz.answered()) / static_cast<float>(guide.quiz.total())
                                         : 0.0f;
                 const ImVec2 bp0 = ImGui::GetCursorScreenPos();
                 const float bh = 4.0f;
@@ -557,7 +547,7 @@ void render_study_guide_content(AppController& app,
                 cdl->AddRectFilled(bp0, ImVec2(bp0.x + chrome_w, bp0.y + bh),
                                    ImGui::ColorConvertFloat4ToU32(pal.card_bg), 2.0f);
                 if (ratio > 0.0f) {
-                    const ImVec4 col = g_guide.quiz.complete() ? pal.sem_optimal : pal.accent_primary;
+                    const ImVec4 col = guide.quiz.complete() ? pal.sem_optimal : pal.accent_primary;
                     cdl->AddRectFilled(bp0, ImVec2(bp0.x + chrome_w * std::clamp(ratio, 0.0f, 1.0f), bp0.y + bh),
                                        ImGui::ColorConvertFloat4ToU32(col), 2.0f);
                 }
@@ -567,7 +557,7 @@ void render_study_guide_content(AppController& app,
                 ImGui::Separator();
             }
 
-            if (g_guide.quiz.total() != 0) {
+            if (guide.quiz.total() != 0) {
                 draw_quiz(app, deck_id, lessons, selected, gap, on_switch_to_srs);
             } else {
                 if (!exited_quiz) {

@@ -1,11 +1,14 @@
 #pragma once
 
 #include "app/app_controller.hpp"
+#include "coach/beginner_course.hpp"
 
 #include <imgui.h>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace mt::ui {
 
@@ -95,6 +98,15 @@ struct WindowRequestState {
     bool compact_stealth_window = false;
 };
 
+struct StudyGuideUiState {
+    std::optional<uint64_t> generation;
+    std::unordered_map<std::string, std::vector<BeginnerLesson>> lessons_by_deck;
+    std::unordered_map<std::string, size_t> selected_by_deck;
+    std::string active_deck_id;
+    BeginnerQuiz quiz;
+    bool reset_quiz_scroll = false;
+};
+
 struct UiState {
     const AppController* owner = nullptr;
     ImGuiContext* context = nullptr;
@@ -107,6 +119,7 @@ struct UiState {
     TableUiState table;
     OverlayUiState overlays;
     WindowRequestState window;
+    StudyGuideUiState study_guide;
 };
 
 inline void sync_overlay_scene(OverlayUiState& overlays, AppScene scene) {
