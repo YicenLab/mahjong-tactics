@@ -209,18 +209,8 @@ void save_stealth_window_bounds(HWND hwnd, mt::AppConfig& cfg) {
 }
 
 void write_crash_log(const std::filesystem::path& userdata_dir, const std::string& msg) {
-    std::error_code ec;
     const std::filesystem::path dir = userdata_dir.empty() ? (get_exe_directory() / "userdata") : userdata_dir;
-    std::filesystem::create_directories(dir, ec);
-    std::ofstream ofs(dir / "crash.log", std::ios::binary | std::ios::app);
-    if (!ofs.is_open()) return;
-    ofs << msg << "\n";
-    if (g_crash_app) {
-        ofs << "  scene=" << static_cast<int>(g_crash_app->scene())
-            << " theme=" << mt::ui::current_theme_id()
-            << " puzzle=" << g_crash_app->current_scenario().curated_puzzle_id << "\n";
-    }
-    ofs.flush();
+    mt::ui::append_crash_log(dir, msg, g_crash_app);
 }
 
 LONG WINAPI crash_exception_filter(EXCEPTION_POINTERS* info) {
@@ -255,7 +245,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     app.initialize();
     app.start_auto_update_check_if_enabled();
     g_crash_app = &app;
-    g_crash_userdata_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
+    g_crash_userdata_dir = app.userdata_dir();
 
     bool os_dark = detect_windows_dark_mode();
     const bool start_stealth = (app.config().theme_id == "stealth");
@@ -316,21 +306,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     float applied_user_scale = app.config().ui_scale;
     uint64_t applied_kb_gen = app.kb_generation();
 
-    mt::ui::set_system_dark_mode(os_dark);
-    mt::ui::apply_stealth_config(app.config().stealth);
-    mt::ui::set_theme(app.config().theme_id);
-    mt::ui::load_chinese_fonts(dpi_scale * applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
-    mt::ui::apply_game_theme();
+    mt::ui::initialize_host_theme_and_fonts(app, dpi_scale * applied_user_scale, os_dark);
 
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_pd3dDevice, g_pd3dDeviceContext);
 
     auto upload_fonts_and_free_cpu_ram = [&]() {
         ImGui_ImplDX11_CreateDeviceObjects();
-        // Font atlas is now resident in GPU memory; immediately release raw .ttc buffers (~118MB)
-        // and CPU Alpha8/RGBA32 pixel staging buffers (~64-160MB) back to the OS!
-        io.Fonts->ClearInputData();
-        io.Fonts->ClearTexData();
+        // Font atlas is now resident in GPU memory; immediately release raw font/pixel staging buffers.
+        mt::ui::release_cpu_font_buffers(io);
     };
     upload_fonts_and_free_cpu_ram();
 
@@ -498,7 +482,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     save_stealth_window_bounds(hwnd, app.config());
     app.cancel_ai();
     app.cancel_update();
-    app.save_config();
+    app.persist_state();
 
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();

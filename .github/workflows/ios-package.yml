@@ -42,12 +42,14 @@ jobs:
         run: >-
           cmake -S . -B build-ci-ios -G Xcode
           -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_SYSROOT=iphoneos
           -DCMAKE_OSX_ARCHITECTURES=arm64
           -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
 
       - name: Build unsigned Release app bundle
         run: >-
           cmake --build build-ci-ios --config Release --target mahjong_tactics --
+          -sdk iphoneos
           CODE_SIGNING_ALLOWED=NO
           CODE_SIGNING_REQUIRED=NO
           CODE_SIGN_IDENTITY=""
@@ -65,6 +67,11 @@ jobs:
           if ! file "$app/MahjongTactics" | grep -q "arm64"; then
             echo "Expected arm64 Mach-O binary inside $app" >&2
             file "$app/MahjongTactics" >&2
+            exit 1
+          fi
+          if ! otool -l "$app/MahjongTactics" | grep -qE "platform (2|IOS)"; then
+            echo "Expected iOS device Mach-O platform load command inside $app" >&2
+            otool -l "$app/MahjongTactics" | grep -A 3 -E "LC_BUILD_VERSION|LC_VERSION_MIN_IPHONEOS" >&2
             exit 1
           fi
 

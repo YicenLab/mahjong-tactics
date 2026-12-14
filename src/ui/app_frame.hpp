@@ -15,6 +15,8 @@
 #include <imgui.h>
 
 #include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <vector>
 
 namespace mt::ui {
@@ -107,6 +109,41 @@ inline void handle_global_shortcuts(AppController& app) {
             }
         }
     }
+}
+
+inline void initialize_host_theme_and_fonts(
+    const AppController& app,
+    float font_scale,
+    bool os_dark,
+    FontProfile profile = FontProfile::Desktop) {
+    set_system_dark_mode(os_dark);
+    apply_stealth_config(app.config().stealth);
+    set_theme(app.config().theme_id);
+    load_chinese_fonts(font_scale, collect_kb_scan_dirs(app), app.app_root() / "data" / "fonts", profile);
+    apply_game_theme();
+}
+
+inline void release_cpu_font_buffers(ImGuiIO& io) {
+    io.Fonts->ClearInputData();
+    io.Fonts->ClearTexData();
+}
+
+inline void append_crash_log(
+    const std::filesystem::path& userdata_dir,
+    const std::string& msg,
+    const AppController* app = nullptr) {
+    if (userdata_dir.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(userdata_dir, ec);
+    std::ofstream ofs(userdata_dir / "crash.log", std::ios::binary | std::ios::app);
+    if (!ofs.is_open()) return;
+    ofs << msg << "\n";
+    if (app) {
+        ofs << "  scene=" << static_cast<int>(app->scene())
+            << " theme=" << current_theme_id()
+            << " puzzle=" << app->current_scenario().curated_puzzle_id << "\n";
+    }
+    ofs.flush();
 }
 
 inline void render_app_frame(AppController& app, float dpi_scale, SafeInsets insets = {}) {

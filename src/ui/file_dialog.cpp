@@ -22,6 +22,7 @@ bool ios_open_url_in_browser(const std::string& url);
 #endif
 
 bool supports_external_folders() { return false; }
+bool supports_desktop_window_controls() { return false; }
 std::optional<std::filesystem::path> pick_folder_dialog(const std::string&, const std::filesystem::path&) {
     return std::nullopt;
 }
@@ -38,6 +39,7 @@ bool open_url_in_browser(const std::string& url) {
 #else
 
 bool supports_external_folders() { return true; }
+bool supports_desktop_window_controls() { return true; }
 
 #ifdef _WIN32
 

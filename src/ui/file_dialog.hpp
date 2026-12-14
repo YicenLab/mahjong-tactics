@@ -8,6 +8,8 @@ namespace mt::ui {
 
 // A narrow desktop window still has desktop folder access; screen width is not a capability.
 bool supports_external_folders();
+// Mobile sandboxes do not host resizable, transparent, or multi-window desktop shells.
+bool supports_desktop_window_controls();
 
 // Opens the native OS folder picker dialog.
 // Returns std::nullopt if the user cancels or if no native dialog helper is available.

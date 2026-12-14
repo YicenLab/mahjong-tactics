@@ -244,47 +244,49 @@ void appearance_tab(AppController& app, float w) {
             }
         }
 
-        ImGui::Spacing();
-        field_label("工作时透明度");
-        int active_pct = std::clamp(static_cast<int>(sc.active_opacity * 100.0f + 0.5f), 35, 100);
-        ImGui::SetNextItemWidth(std::min(w, 220.0f * d));
-        if (ImGui::SliderInt("##stealth_active_opacity", &active_pct, 35, 100, "%d%%")) {
-            sc.active_opacity = static_cast<float>(active_pct) / 100.0f;
-            if (sc.unfocused_opacity > sc.active_opacity) sc.unfocused_opacity = sc.active_opacity;
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
-
-        bool prev_dim = sc.auto_dim_on_unfocus;
-        checkbox("失焦自动淡隐", "stealth_auto_dim", sc.auto_dim_on_unfocus, w);
-        if (sc.auto_dim_on_unfocus != prev_dim) app.save_config();
-
-        if (sc.auto_dim_on_unfocus) {
-            field_label("失焦透明度");
-            const int max_unfocused = std::min(95, active_pct);
-            int unfocused_pct = std::clamp(static_cast<int>(sc.unfocused_opacity * 100.0f + 0.5f), 0, max_unfocused);
+        if (supports_desktop_window_controls()) {
+            ImGui::Spacing();
+            field_label("工作时透明度");
+            int active_pct = std::clamp(static_cast<int>(sc.active_opacity * 100.0f + 0.5f), 35, 100);
             ImGui::SetNextItemWidth(std::min(w, 220.0f * d));
-            if (ImGui::SliderInt("##stealth_unfocused_opacity", &unfocused_pct, 0, max_unfocused, "%d%%")) {
-                sc.unfocused_opacity = static_cast<float>(unfocused_pct) / 100.0f;
+            if (ImGui::SliderInt("##stealth_active_opacity", &active_pct, 35, 100, "%d%%")) {
+                sc.active_opacity = static_cast<float>(active_pct) / 100.0f;
+                if (sc.unfocused_opacity > sc.active_opacity) sc.unfocused_opacity = sc.active_opacity;
             }
             if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
-        }
 
-        auto& st = ui_state_for(app).settings;
-        ImGui::Spacing();
-        field_label("伪装窗口标题");
-        ImGui::SetNextItemWidth(std::min(w, 300.0f * d));
-        if (ImGui::InputText("##stealth_window_title", st.stealth_title_buf, sizeof(st.stealth_title_buf))) {
-            sc.window_title = (st.stealth_title_buf[0] != '\0') ? st.stealth_title_buf : "mahjong-tactics";
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+            bool prev_dim = sc.auto_dim_on_unfocus;
+            checkbox("失焦自动淡隐", "stealth_auto_dim", sc.auto_dim_on_unfocus, w);
+            if (sc.auto_dim_on_unfocus != prev_dim) app.save_config();
 
-        bool prev_bounds = sc.remember_window_bounds;
-        checkbox("启动记忆小窗位置与尺寸", "stealth_remember_bounds", sc.remember_window_bounds, w);
-        if (sc.remember_window_bounds != prev_bounds) app.save_config();
-        if (action("贴靠角落小窗", w)) {
-            ui_state_for(app).window.compact_stealth_window = true;
+            if (sc.auto_dim_on_unfocus) {
+                field_label("失焦透明度");
+                const int max_unfocused = std::min(95, active_pct);
+                int unfocused_pct = std::clamp(static_cast<int>(sc.unfocused_opacity * 100.0f + 0.5f), 0, max_unfocused);
+                ImGui::SetNextItemWidth(std::min(w, 220.0f * d));
+                if (ImGui::SliderInt("##stealth_unfocused_opacity", &unfocused_pct, 0, max_unfocused, "%d%%")) {
+                    sc.unfocused_opacity = static_cast<float>(unfocused_pct) / 100.0f;
+                }
+                if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+            }
+
+            auto& st = ui_state_for(app).settings;
+            ImGui::Spacing();
+            field_label("伪装窗口标题");
+            ImGui::SetNextItemWidth(std::min(w, 300.0f * d));
+            if (ImGui::InputText("##stealth_window_title", st.stealth_title_buf, sizeof(st.stealth_title_buf))) {
+                sc.window_title = (st.stealth_title_buf[0] != '\0') ? st.stealth_title_buf : "mahjong-tactics";
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
+
+            bool prev_bounds = sc.remember_window_bounds;
+            checkbox("启动记忆小窗位置与尺寸", "stealth_remember_bounds", sc.remember_window_bounds, w);
+            if (sc.remember_window_bounds != prev_bounds) app.save_config();
+            if (action("贴靠角落小窗", w)) {
+                ui_state_for(app).window.compact_stealth_window = true;
+            }
+            field_label("提示：在摸鱼主题下按 F9 可一键最小化隐身。");
         }
-        field_label("提示：在摸鱼主题下按 F9 可一键最小化隐身。");
     }
     ImGui::Dummy(ImVec2(0, 14));
     heading("字体与界面缩放（已自动适配系统 DPI）");

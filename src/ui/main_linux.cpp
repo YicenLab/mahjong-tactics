@@ -36,16 +36,6 @@ std::filesystem::path get_exe_directory(const char* argv0) {
     return std::filesystem::current_path();
 }
 
-void write_crash_log(const std::filesystem::path& userdata_dir, const std::string& msg) {
-    std::error_code ec;
-    const std::filesystem::path dir = userdata_dir.empty() ? std::filesystem::path("userdata") : userdata_dir;
-    std::filesystem::create_directories(dir, ec);
-    std::ofstream ofs(dir / "crash.log", std::ios::binary | std::ios::app);
-    if (ofs.is_open()) {
-        ofs << msg << "\n";
-    }
-}
-
 bool detect_linux_dark_mode() {
     const char* gtk = std::getenv("GTK_THEME");
     if (gtk && std::strstr(gtk, ":light") != nullptr) return false;
@@ -96,7 +86,7 @@ int main(int argc, char** argv) {
 
     try {
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
-            write_crash_log(crash_dir, std::string("[SDL] Init failed: ") + SDL_GetError());
+            mt::ui::append_crash_log(crash_dir, std::string("[SDL] Init failed: ") + SDL_GetError());
             return 1;
         }
 
@@ -119,7 +109,7 @@ int main(int argc, char** argv) {
         mt::AppController app(exe_dir);
         app.initialize();
         app.start_auto_update_check_if_enabled();
-        crash_dir = app.resolve_path(mt::AppConfig::utf8_to_path(app.config().userdata_dir));
+        crash_dir = app.userdata_dir();
 
         const bool os_dark = detect_linux_dark_mode();
         const bool start_stealth = (app.config().theme_id == "stealth");
@@ -138,7 +128,7 @@ int main(int argc, char** argv) {
             init_w, init_h,
             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (!window) {
-            write_crash_log(crash_dir, std::string("[SDL] CreateWindow failed: ") + SDL_GetError());
+            mt::ui::append_crash_log(crash_dir, std::string("[SDL] CreateWindow failed: ") + SDL_GetError());
             SDL_Quit();
             return 1;
         }
@@ -151,7 +141,7 @@ int main(int argc, char** argv) {
 
         SDL_GLContext gl_context = SDL_GL_CreateContext(window);
         if (!gl_context) {
-            write_crash_log(crash_dir, std::string("[GL] CreateContext failed: ") + SDL_GetError());
+            mt::ui::append_crash_log(crash_dir, std::string("[GL] CreateContext failed: ") + SDL_GetError());
             SDL_DestroyWindow(window);
             SDL_Quit();
             return 1;
@@ -172,24 +162,16 @@ int main(int argc, char** argv) {
         float applied_user_scale = app.config().ui_scale;
         uint64_t applied_kb_gen = app.kb_generation();
 
-        mt::ui::set_system_dark_mode(os_dark);
-        mt::ui::apply_stealth_config(app.config().stealth);
-        mt::ui::set_theme(app.config().theme_id);
-        mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts", font_profile);
-        mt::ui::apply_game_theme();
+        mt::ui::initialize_host_theme_and_fonts(app, applied_user_scale, os_dark, font_profile);
 
         ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
         ImGui_ImplOpenGL3_Init(glsl_version);
 
-        auto free_cpu_font_ram = [&]() {
-            io.Fonts->ClearInputData();
-            io.Fonts->ClearTexData();
-        };
         // Calling CreateFontsTexture() alone leaves ShaderHandle == 0, causing the first
         // ImGui_ImplOpenGL3_NewFrame() to run CreateDeviceObjects() -> CreateFontsTexture()
         // a second time after CPU font buffers were already cleared.
         ImGui_ImplOpenGL3_CreateDeviceObjects();
-        free_cpu_font_ram();
+        mt::ui::release_cpu_font_buffers(io);
 
         bool done = false;
         int active_anim_frames = 30;
@@ -254,7 +236,7 @@ int main(int argc, char** argv) {
                 mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts", font_profile);
                 mt::ui::apply_game_theme();
                 ImGui_ImplOpenGL3_CreateFontsTexture();
-                free_cpu_font_ram();
+                mt::ui::release_cpu_font_buffers(io);
                 active_anim_frames = 30;
             }
 
@@ -337,7 +319,7 @@ int main(int argc, char** argv) {
         save_stealth_window_bounds(window, app.config());
         app.cancel_ai();
         app.cancel_update();
-        app.save_config();
+        app.persist_state();
 
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL2_Shutdown();
@@ -347,10 +329,10 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 0;
     } catch (const std::exception& ex) {
-        write_crash_log(crash_dir, std::string("[CXX] Unhandled std::exception: ") + ex.what());
+        mt::ui::append_crash_log(crash_dir, std::string("[CXX] Unhandled std::exception: ") + ex.what());
         return 1;
     } catch (...) {
-        write_crash_log(crash_dir, "[CXX] Unhandled unknown exception");
+        mt::ui::append_crash_log(crash_dir, "[CXX] Unhandled unknown exception");
         return 1;
     }
 }

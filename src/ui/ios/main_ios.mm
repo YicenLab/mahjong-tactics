@@ -16,7 +16,6 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -46,21 +45,6 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     const char* utf8 = [str UTF8String];
     if (!utf8) return {};
     return mt::AppConfig::utf8_to_path(utf8);
-}
-
-void write_crash_log(const std::filesystem::path& userdata_dir, const std::string& msg) {
-    if (userdata_dir.empty()) return;
-    std::error_code ec;
-    std::filesystem::create_directories(userdata_dir, ec);
-    std::ofstream ofs(userdata_dir / "crash.log", std::ios::binary | std::ios::app);
-    if (ofs.is_open()) {
-        ofs << msg << "\n";
-    }
-}
-
-void free_cpu_font_ram(ImGuiIO& io) {
-    io.Fonts->ClearInputData();
-    io.Fonts->ClearTexData();
 }
 
 } // namespace
@@ -176,8 +160,8 @@ void free_cpu_font_ram(ImGuiIO& io) {
     std::filesystem::path _assetRoot;
     std::filesystem::path _userdataRoot;
     float _appliedUserScale;
-    uint64_t _appliedKbGen;
     bool _lastOsDark;
+    bool _lastPaletteDark;
     int _activeAnimFrames;
     std::chrono::steady_clock::time_point _lastFrameTime;
     bool _hasLastFrameTime;
@@ -210,12 +194,12 @@ void free_cpu_font_ram(ImGuiIO& io) {
         _app = std::make_unique<mt::AppController>(_assetRoot, _userdataRoot);
         _app->initialize();
     } catch (const std::exception& ex) {
-        write_crash_log(_userdataRoot, std::string("[Fatal] App initialize failed: ") + ex.what());
+        mt::ui::append_crash_log(_userdataRoot, std::string("[Fatal] App initialize failed: ") + ex.what());
         return;
     }
 
     if (!_mtkView.device) {
-        write_crash_log(_userdataRoot, "[Metal] MTLCreateSystemDefaultDevice returned nil");
+        mt::ui::append_crash_log(_userdataRoot, "[Metal] MTLCreateSystemDefaultDevice returned nil");
         return;
     }
 
@@ -241,21 +225,19 @@ void free_cpu_font_ram(ImGuiIO& io) {
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
 
     _appliedUserScale = _app->config().ui_scale;
-    _appliedKbGen = _app->kb_generation();
     _lastOsDark = (self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleLight);
 
-    mt::ui::set_system_dark_mode(_lastOsDark);
-    mt::ui::apply_stealth_config(_app->config().stealth);
-    mt::ui::set_theme(_app->config().theme_id);
-    mt::ui::load_chinese_fonts(_appliedUserScale,
-                               mt::ui::collect_kb_scan_dirs(*_app),
-                               _assetRoot / "data" / "fonts",
-                               mt::ui::FontProfile::Mobile4096);
-    mt::ui::apply_game_theme();
+    mt::ui::initialize_host_theme_and_fonts(*_app, _appliedUserScale, _lastOsDark, mt::ui::FontProfile::Mobile4096);
+    _lastPaletteDark = mt::ui::palette().is_dark;
+    [self setNeedsStatusBarAppearanceUpdate];
 
     ImGui_ImplMetal_Init(_mtkView.device);
     ImGui_ImplMetal_CreateDeviceObjects(_mtkView.device);
-    free_cpu_font_ram(io);
+    mt::ui::release_cpu_font_buffers(io);
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return _lastPaletteDark ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
 }
 
 - (void)dealloc {
@@ -321,10 +303,9 @@ void free_cpu_font_ram(ImGuiIO& io) {
         static_cast<float>(drawableSize.width / boundsSize.width),
         static_cast<float>(drawableSize.height / boundsSize.height));
 
-    const bool scaleChanged = std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f;
-    if (scaleChanged || _app->kb_generation() != _appliedKbGen) {
+    // Mobile4096 deliberately avoids external directory scanning, so only ui_scale changes require rebuilding fonts.
+    if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f) {
         _appliedUserScale = _app->config().ui_scale;
-        _appliedKbGen = _app->kb_generation();
         ImGui_ImplMetal_DestroyFontsTexture();
         mt::ui::load_chinese_fonts(_appliedUserScale,
                                    mt::ui::collect_kb_scan_dirs(*_app),
@@ -332,7 +313,7 @@ void free_cpu_font_ram(ImGuiIO& io) {
                                    mt::ui::FontProfile::Mobile4096);
         mt::ui::apply_game_theme();
         ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
-        free_cpu_font_ram(io);
+        mt::ui::release_cpu_font_buffers(io);
         _activeAnimFrames = 30;
     }
 
@@ -343,9 +324,6 @@ void free_cpu_font_ram(ImGuiIO& io) {
     const auto& bg = mt::ui::palette().felt_bg;
     passDesc.colorAttachments[0].clearColor = MTLClearColorMake(bg.x, bg.y, bg.z, bg.w);
     passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
-
-    id<MTLCommandBuffer> commandBuffer = [_commandQueue commandBuffer];
-    id<MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:passDesc];
 
     ImGui_ImplMetal_NewFrame(passDesc);
     ImGui::NewFrame();
@@ -359,6 +337,11 @@ void free_cpu_font_ram(ImGuiIO& io) {
     };
     mt::ui::render_app_frame(*_app, 1.0f, safeInsets);
 
+    if (mt::ui::palette().is_dark != _lastPaletteDark) {
+        _lastPaletteDark = mt::ui::palette().is_dark;
+        [self setNeedsStatusBarAppearanceUpdate];
+    }
+
     const BOOL wantInput = io.WantTextInput ? YES : NO;
     if (wantInput != _mtkView.textInputWanted) {
         _mtkView.textInputWanted = wantInput;
@@ -370,6 +353,8 @@ void free_cpu_font_ram(ImGuiIO& io) {
     }
 
     ImGui::Render();
+    id<MTLCommandBuffer> commandBuffer = [_commandQueue commandBuffer];
+    id<MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:passDesc];
     ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), commandBuffer, renderEncoder);
 
     [renderEncoder endEncoding];
