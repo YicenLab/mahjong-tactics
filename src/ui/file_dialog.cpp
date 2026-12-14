@@ -17,11 +17,23 @@ namespace mt::ui {
 
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+bool ios_open_url_in_browser(const std::string& url);
+#endif
+
 bool supports_external_folders() { return false; }
 std::optional<std::filesystem::path> pick_folder_dialog(const std::string&, const std::filesystem::path&) {
     return std::nullopt;
 }
-bool open_url_in_browser(const std::string&) { return false; } // No mobile host bridge yet.
+bool open_url_in_browser(const std::string& url) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return false;
+    return ios_open_url_in_browser(url);
+#else
+    (void)url;
+    return false;
+#endif
+}
 
 #else
 

@@ -76,6 +76,12 @@ ctest --test-dir build --output-on-failure
 - [移动端适配与验收状态](docs/MOBILE_ADAPTATION.md#九实施状态与后续验收)
 - [参考资料与开源致谢 (docs/REFERENCES.md)](docs/REFERENCES.md)
 
+## iPhone / iPad 原生 IPA 构建与安装（未越狱可用）
+
+- GitHub Actions 会在 `macos-latest` 上构建原生 UIKit + Metal 的未签名包 `mahjong-tactics-ios-unsigned.ipa`。
+- 从 GitHub Releases 或 Actions Artifacts 下载后，可用 **SideStore** / **AltStore** / **Sideloadly** 使用个人 Apple ID 签名侧载至 iPhone / iPad（免费 Apple ID 约 7 天续签一次，不丢失进度；付费开发者账号可用 TestFlight）。
+- 安装后可通过 iOS「文件」App 访问应用的「雀理破局」目录（内部存储于沙盒 `Documents/userdata/`，可放入私有 `personal_kb` 与 `puzzles`）。
+
 ## 参考资料与开源致谢
 
 - 牌理与川麻策略：[PP's Blog《四川麻将学习笔记》](https://pangruitao.com/post/4355)、[sceneun1ty/mahjong-ai](https://github.com/sceneun1ty/mahjong-ai)、[kltm/sichuan-style-mahjong-rules](https://github.com/kltm/sichuan-style-mahjong-rules)、[ineanplay/mahjong-guide](https://github.com/ineanplay/mahjong-guide)

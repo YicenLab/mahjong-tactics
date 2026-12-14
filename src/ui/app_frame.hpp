@@ -109,8 +109,8 @@ inline void handle_global_shortcuts(AppController& app) {
     }
 }
 
-inline void render_app_frame(AppController& app, float dpi_scale) {
-    const auto& layout = LayoutContext::begin_frame(dpi_scale);
+inline void render_app_frame(AppController& app, float dpi_scale, SafeInsets insets = {}) {
+    const auto& layout = LayoutContext::begin_frame(dpi_scale, insets);
     update_touch_scroll();
 
     handle_global_shortcuts(app);

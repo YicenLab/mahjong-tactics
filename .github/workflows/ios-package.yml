@@ -1,0 +1,114 @@
+name: iOS arm64 unsigned IPA package (UIKit + Metal)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ios-package-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify tag matches CMake project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          tag_core="${tag_version%%-*}"
+          cmake_version="$(sed -nE 's/^project\(mahjong_tactics[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n1)"
+          if [ -z "$cmake_version" ]; then
+            echo "Unable to parse project(mahjong_tactics VERSION ...) from CMakeLists.txt" >&2
+            exit 1
+          fi
+          if [ "$tag_core" != "$cmake_version" ]; then
+            echo "Tag version '$tag_version' (core '$tag_core') does not match CMakeLists.txt VERSION '$cmake_version'" >&2
+            exit 1
+          fi
+
+      - name: Configure iOS arm64 Xcode build
+        run: >-
+          cmake -S . -B build-ci-ios -G Xcode
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+
+      - name: Build unsigned Release app bundle
+        run: >-
+          cmake --build build-ci-ios --config Release --target mahjong_tactics --
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+          ONLY_ACTIVE_ARCH=NO
+
+      - name: Stage unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="build-ci-ios/Release-iphoneos/MahjongTactics.app"
+          if [ ! -d "$app" ]; then
+            echo "Missing built app bundle: $app" >&2
+            exit 1
+          fi
+          if ! file "$app/MahjongTactics" | grep -q "arm64"; then
+            echo "Expected arm64 Mach-O binary inside $app" >&2
+            file "$app/MahjongTactics" >&2
+            exit 1
+          fi
+
+          stage="build-ci-ios/ipa-stage"
+          dist="build-ci-ios/dist"
+          rm -rf "$stage" "$dist"
+          mkdir -p "$stage/Payload" "$dist"
+          cp -R "$app" "$stage/Payload/"
+
+          ipa_name="mahjong-tactics-ios-unsigned.ipa"
+          (cd "$stage" && zip -qry -r "../dist/$ipa_name" Payload)
+
+          entries="$(unzip -Z1 "$dist/$ipa_name")"
+          for req in \
+            "Payload/MahjongTactics.app/Info.plist" \
+            "Payload/MahjongTactics.app/MahjongTactics" \
+            "Payload/MahjongTactics.app/AppIcon60x60@2x.png" \
+            "Payload/MahjongTactics.app/data/fonts/TacticsSansSC-Regular.otf" \
+            "Payload/MahjongTactics.app/data/puzzles/chaidada_puzzles.json"
+          do
+            if ! printf '%s\n' "$entries" | grep -Fxq "$req"; then
+              echo "Missing expected IPA entry: $req" >&2
+              exit 1
+            fi
+          done
+          (cd "$dist" && shasum -a 256 "$ipa_name" > "$ipa_name.sha256")
+
+      - name: Upload unsigned IPA package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mahjong-tactics-ios-unsigned
+          path: build-ci-ios/dist/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          ipa="build-ci-ios/dist/mahjong-tactics-ios-unsigned.ipa"
+          sha="build-ci-ios/dist/mahjong-tactics-ios-unsigned.ipa.sha256"
+          if ! gh release upload "$tag" "$ipa" "$sha" --clobber 2>/dev/null; then
+            gh release create "$tag" "$ipa" "$sha" --title "Mahjong Tactics $tag" --generate-notes 2>/dev/null || \
+              gh release upload "$tag" "$ipa" "$sha" --clobber
+          fi

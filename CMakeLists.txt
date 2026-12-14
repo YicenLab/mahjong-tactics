@@ -54,6 +54,26 @@ if(WIN32)
     if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(imgui_dx11 PRIVATE -Wno-unused-parameter -Wno-missing-field-initializers -Wno-pedantic)
     endif()
+elseif(IOS)
+    find_package(Threads REQUIRED)
+    add_library(imgui_metal STATIC
+        ${IMGUI_CORE_SOURCES}
+        "${IMGUI_DIR}/backends/imgui_impl_metal.mm"
+    )
+    target_include_directories(imgui_metal PUBLIC
+        "${IMGUI_DIR}"
+        "${IMGUI_DIR}/backends"
+    )
+    set_source_files_properties("${IMGUI_DIR}/backends/imgui_impl_metal.mm" PROPERTIES
+        COMPILE_FLAGS "-fobjc-arc -Wno-unused-parameter -Wno-missing-field-initializers"
+    )
+    target_link_libraries(imgui_metal PUBLIC
+        "-framework Metal"
+        "-framework MetalKit"
+        "-framework QuartzCore"
+        "-framework UIKit"
+        "-framework Foundation"
+    )
 else()
     find_package(Threads REQUIRED)
     find_package(SDL2 REQUIRED)
@@ -177,6 +197,32 @@ if(WIN32)
         ${MT_UI_COMMON_SOURCES}
     )
     target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_dx11 dwmapi advapi32 ole32 uuid shell32)
+elseif(IOS)
+    add_executable(mahjong_tactics MACOSX_BUNDLE
+        src/ui/ios/main_ios.mm
+        ${MT_UI_COMMON_SOURCES}
+    )
+    set_source_files_properties(src/ui/ios/main_ios.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(mahjong_tactics PRIVATE
+        mt_app
+        imgui_metal
+        "-framework Metal"
+        "-framework MetalKit"
+        "-framework QuartzCore"
+        "-framework UIKit"
+        "-framework Foundation"
+    )
+    set_target_properties(mahjong_tactics PROPERTIES
+        OUTPUT_NAME "MahjongTactics"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "io.yicenlab.mahjongtactics"
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "15.0"
+        XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
+        XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+        XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
+        XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""
+    )
 else()
     add_executable(mahjong_tactics
         src/ui/main_linux.cpp
@@ -197,10 +243,25 @@ add_custom_command(TARGET mahjong_tactics POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/config.example.json"
         "$<TARGET_FILE_DIR:mahjong_tactics>/config.example.json"
 )
+if(IOS)
+    add_custom_command(TARGET mahjong_tactics POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -f
+            "$<TARGET_FILE_DIR:mahjong_tactics>/data/fonts/unicodes-Bold.txt"
+            "$<TARGET_FILE_DIR:mahjong_tactics>/data/fonts/unicodes-Regular.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/icons/AppIcon60x60@2x.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/icons/AppIcon60x60@3x.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/icons/AppIcon76x76@2x.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/icons/AppIcon83.5x83.5@2x.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/icons/AppIcon1024x1024.png"
+            "$<TARGET_FILE_DIR:mahjong_tactics>/"
+    )
+endif()
 
 # ------------------------------------------------------------------------------
 # Target 6: mt_tests (Automated CTest verification suite)
 # ------------------------------------------------------------------------------
+if(NOT IOS)
 enable_testing()
 add_executable(mt_tests
     tests/test_main.cpp
@@ -247,3 +308,4 @@ if(MINGW)
 endif()
 
 add_test(NAME mt_ui_glyph_tests COMMAND mt_ui_tests)
+endif()
