@@ -97,6 +97,19 @@ jobs:
             update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
           fi
           echo "已安装 GNOME 桌面启动项：$DESKTOP_DIR/mahjong-tactics.desktop"
+          echo "（在应用启动台/程序菜单中搜索「雀理破局」即可；如需放到桌面，可复制该 .desktop 文件到 ~/Desktop 并右键允许启动）"
+
+          missing_pkgs=""
+          if command -v ldd >/dev/null 2>&1 && ldd "$APP_DIR/mahjong_tactics" 2>/dev/null | grep -q "libSDL2-2.0.so.0 => not found"; then
+            missing_pkgs="$missing_pkgs libsdl2-2.0-0"
+          fi
+          if ! command -v curl >/dev/null 2>&1; then
+            missing_pkgs="$missing_pkgs curl"
+          fi
+          if [ -n "$missing_pkgs" ]; then
+            echo "检测到缺少运行或自动更新依赖，请先执行："
+            echo "  sudo apt update && sudo apt install -y$missing_pkgs"
+          fi
           EOF
           chmod 0755 "$package/install-desktop.sh"
 
