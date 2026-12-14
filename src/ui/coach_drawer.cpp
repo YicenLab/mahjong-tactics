@@ -54,7 +54,7 @@ bool next_fits(float next_width) {
     return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + next_width <= edge;
 }
 
-void render_verdict(const TableScenario& sc, const OfflineReview& rev) {
+void render_verdict(const OfflineReview& rev) {
     const auto& p = palette();
     ImVec4 v_col = p.sem_optimal, v_bg = p.sem_optimal_bg;
     if (rev.grade == VerdictGrade::Acceptable) { v_col = p.sem_acceptable; v_bg = p.sem_accept_bg; }
@@ -72,28 +72,28 @@ void render_verdict(const TableScenario& sc, const OfflineReview& rev) {
         ImGui::PopFont();
     }
     end_card();
-
-    if (!sc.curated_explanation.empty()) {
-        gap(6.0f);
-        begin_card("##puzzle_note_card", p.card_bg);
-        ImGui::PushFont(bold_font());
-        wrapped(p.accent_primary, "精选题解");
-        ImGui::PopFont();
-        if (!sc.curated_topic_tag.empty()) {
-            ImGui::PushFont(small_font());
-            if (next_fits(ImGui::CalcTextSize(sc.curated_topic_tag.c_str()).x + 16.0f)) ImGui::SameLine();
-            ImGui::PopFont();
-            source_badge(sc.curated_topic_tag, p.accent_primary);
-        }
-        wrapped(p.ink_primary, sc.curated_explanation);
-        if (!sc.focus_hint_tiles.empty()) {
-            ImGui::PushFont(small_font());
-            wrapped(p.ink_secondary, "聚焦候选：" + tiles_to_compact_zh(sc.focus_hint_tiles));
-            ImGui::PopFont();
-        }
-        end_card();
-    }
     gap(8.0f);
+}
+
+void render_puzzle_note(const TableScenario& sc) {
+    const auto& p = palette();
+    begin_card("##puzzle_note_card", p.card_bg);
+    ImGui::PushFont(bold_font());
+    wrapped(p.accent_primary, "精选题解");
+    ImGui::PopFont();
+    if (!sc.curated_topic_tag.empty()) {
+        ImGui::PushFont(small_font());
+        if (next_fits(ImGui::CalcTextSize(sc.curated_topic_tag.c_str()).x + 16.0f)) ImGui::SameLine();
+        ImGui::PopFont();
+        source_badge(sc.curated_topic_tag, p.accent_primary);
+    }
+    wrapped(p.ink_primary, sc.curated_explanation);
+    if (!sc.focus_hint_tiles.empty()) {
+        ImGui::PushFont(small_font());
+        wrapped(p.ink_secondary, "聚焦候选：" + tiles_to_compact_zh(sc.focus_hint_tiles));
+        ImGui::PopFont();
+    }
+    end_card();
 }
 
 std::string score_text(double value) {
@@ -515,13 +515,17 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(fp.x, std::max(fp.y, (ctx.min_tap_target() - ImGui::GetFontSize()) * 0.5f)));
         const auto& sc = app.current_scenario();
         const auto& rev = app.current_review();
-        render_verdict(sc, rev);
+        render_verdict(rev);
         const float content_w = ImGui::GetContentRegionAvail().x;
         const bool narrow = content_w < std::max(380.0f * ctx.density, 21.0f * ImGui::GetFontSize());
         if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::PengGangDecision || sc.mode == DrillMode::TenpaiSpeed) {
             render_special_report(sc, rev, narrow);
         } else {
             render_candidates(app, rev, narrow);
+        }
+        if (!sc.curated_explanation.empty()) {
+            gap(10.0f);
+            render_puzzle_note(sc);
         }
         gap(10.0f);
         render_citations(rev);
