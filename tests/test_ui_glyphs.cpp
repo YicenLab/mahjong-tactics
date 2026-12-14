@@ -131,8 +131,8 @@ MT_TEST(ui_font_atlas_zero_missing_glyphs_across_all_sources_and_kb) {
     assert_utf8_covered(f.tile_large, "tile_large", "一二三四五六七八九万筒条缺");
     assert_utf8_covered(f.tile_mini, "tile_mini", "一二三四五六七八九万筒条缺");
 
-    // Verify ZERO missing glyphs across ALL src/**/*.{cpp,hpp}, data/**/*.md, and data/puzzles/**/*.json on ALL 4 UI text fonts!
-    auto src_cps = collect_non_ascii_codepoints(src_root, {".cpp", ".hpp"});
+    // Verify ZERO missing glyphs across ALL src/**/*.{cpp,hpp,mm}, data/**/*.md, and data/puzzles/**/*.json on ALL 4 UI text fonts!
+    auto src_cps = collect_non_ascii_codepoints(src_root, {".cpp", ".hpp", ".mm"});
     auto data_cps = collect_non_ascii_codepoints(data_root, {".md"});
     auto puzzle_cps = collect_non_ascii_codepoints(data_root / "puzzles", {".json"});
     MT_ASSERT(!puzzle_cps.empty());
