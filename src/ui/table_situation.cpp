@@ -98,15 +98,15 @@ void compass(TableUiState& state, const TableScenario& sc, float width, bool roo
     ImGui::BeginChild("##compass", {width, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
-    const int wall = sc.visible_pool.wall_remaining;
-    const bool missing = sc.self_void_suit != Suit::None;
-    const bool cleared = missing && !sc.self_hand.has_suit(sc.self_void_suit);
-    const std::string turn = "第 " + std::to_string(sc.turn) + " 巡 · " + phase_to_zh(sc.phase);
-    const std::string wall_text = "牌山 " + std::to_string(wall) + " 张";
-    const std::string suit = missing ? "缺" + suit_to_zh(sc.self_void_suit) + (cleared ? "（已清缺）" : "（待打缺）") : "";
-    const std::string warning = wall <= 4 ? "海底预警" : wall <= 16 ? "查大叫窗口" : "";
     ImGui::PushFont(roomy ? bold_font() : small_font());
     if (roomy) {
+        const int wall = sc.visible_pool.wall_remaining;
+        const bool missing = sc.self_void_suit != Suit::None;
+        const bool cleared = missing && !sc.self_hand.has_suit(sc.self_void_suit);
+        const std::string turn = "第 " + std::to_string(sc.turn) + " 巡 · " + phase_to_zh(sc.phase);
+        const std::string wall_text = "牌山 " + std::to_string(wall) + " 张";
+        const std::string suit = missing ? "缺" + suit_to_zh(sc.self_void_suit) + (cleared ? "（已清缺）" : "（待打缺）") : "";
+        const std::string warning = wall <= 4 ? "海底预警" : wall <= 16 ? "查大叫窗口" : "";
         center_line(state, turn, ImGui::GetContentRegionAvail().x, p.accent_primary);
         center_line(state, wall_text, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.felt_text_muted);
         if (missing) center_line(state, suit, ImGui::GetContentRegionAvail().x, cleared ? p.sem_optimal : p.sem_danger);

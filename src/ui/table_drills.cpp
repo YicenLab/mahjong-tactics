@@ -68,9 +68,13 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
     if (const auto it = std::find(tiles.begin(), tiles.end(), drawn); is_valid_tile(drawn) && it != tiles.end()) tiles.erase(it);
     else drawn = kInvalidTile;
     const bool compact_readonly = revealed && reduced;
-    auto rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed, compact_readonly);
     const size_t total_tiles = tiles.size() + (is_valid_tile(drawn) ? 1u : 0u);
-    float hand_h = rows.height(total_tiles);
+    HandRows rows{};
+    float hand_h = 0.0f;
+    if (!compact_readonly) {
+        rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed, false);
+        hand_h = rows.height(total_tiles);
+    }
     const auto preview = app.preview_candidate_tile();
     const auto& rev = app.current_review();
 
@@ -106,9 +110,7 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
                 ? (action_height(40.0f * d) + action_gap + 10.0f * d)
                 : (is_valid_tile(drawn) ? 20.0f : 10.0f) * d;
             const float avail_for_tray = height - tray_top - hand_h - tray_gap - actions_reserve;
-            const auto tray_mode = avail_for_tray >= 78.0f * d
-                ? UkeireTrayMode::Stacked
-                : (avail_for_tray >= 52.0f * d ? UkeireTrayMode::Inline : UkeireTrayMode::TextOnly);
+            const auto tray_mode = pick_ukeire_tray_mode(width, pad, avail_for_tray, compact_tray, *preview_cand, align_w);
             ImGui::SetCursorPos({pad, tray_top});
             ukeire_preview(state, *preview_cand, width, pad, tray_mode, compact_tray, align_w);
             y = item_end_local().y;
@@ -149,10 +151,12 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
         float hand_y = std::max(y + (revealed ? badge_gap : 7.0f * d), height - hand_h - footer);
         if (preview_cand) {
             const float avail_for_tray = hand_y - y - badge_gap - 4.0f * d;
-            const auto tray_mode = (!reduced && avail_for_tray >= 82.0f * d)
-                ? UkeireTrayMode::Stacked
-                : (!reduced && avail_for_tray >= 54.0f * d ? UkeireTrayMode::Inline : UkeireTrayMode::TextOnly);
-            const auto tray_m = measure_ukeire_tray(width, pad, tray_mode, false, static_cast<int>(preview_cand->ukeire.tiles.size()));
+            const auto tray_mode = reduced
+                ? UkeireTrayMode::TextOnly
+                : pick_ukeire_tray_mode(width, pad, avail_for_tray, false, *preview_cand);
+            const std::string tray_lbl = ukeire_tray_label(*preview_cand, tray_mode == UkeireTrayMode::Inline);
+            const auto tray_m = measure_ukeire_tray(width, pad, tray_mode, false,
+                                                    static_cast<int>(preview_cand->ukeire.tiles.size()), 0.0f, tray_lbl.c_str());
             const float tray_y = std::max(y + 4.0f * d, hand_y - tray_m.est_h - badge_gap);
             ImGui::SetCursorPos({pad, tray_y});
             ukeire_preview(state, *preview_cand, width, pad, tray_mode, false);

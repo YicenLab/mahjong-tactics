@@ -21,6 +21,8 @@ using table_detail::hand_rows;
 using table_detail::landscape_review_width;
 using table_detail::mark_stage_content;
 using table_detail::measure_ukeire_tray;
+using table_detail::pick_ukeire_tray_mode;
+using table_detail::ukeire_tray_label;
 using table_detail::meld_actions;
 using table_detail::meld_prompt;
 using table_detail::paint_hand;
@@ -150,10 +152,13 @@ void render_stage(AppController& app, TableUiState& state, float width, float he
                 const auto it = std::find_if(cands.begin(), cands.end(), [preview](const auto& x) { return x.tile == preview; });
                 if (it != cands.end()) {
                     const bool compact_tray = c.low_height();
-                    const auto tray_mode = (height - y) < (prompt_h + hand_h + actions_h + 110.0f * d)
-                        ? table_detail::UkeireTrayMode::TextOnly
-                        : table_detail::UkeireTrayMode::Stacked;
-                    tray_h = measure_ukeire_tray(available, pad, tray_mode, compact_tray, static_cast<int>(it->ukeire.tiles.size()), pure_align_w).est_h;
+                    const bool tight_stage = (height - y) < 420.0f * d;
+                    const float base_gaps = (tight_stage ? 50.0f : 74.0f) * d;
+                    const float avail_for_tray = height - y - prompt_h - hand_h - actions_h - base_gaps;
+                    const auto tray_mode = pick_ukeire_tray_mode(available, pad, avail_for_tray, compact_tray, *it, pure_align_w);
+                    const std::string tray_lbl = ukeire_tray_label(*it, tray_mode == table_detail::UkeireTrayMode::Inline);
+                    tray_h = measure_ukeire_tray(available, pad, tray_mode, compact_tray,
+                                                 static_cast<int>(it->ukeire.tiles.size()), pure_align_w, tray_lbl.c_str()).est_h;
                 }
             }
             pure_spacing = compute_pure_hand_spacing(height - y, prompt_h, tray_h, hand_h, actions_h, app.has_revealed(), d);
@@ -296,6 +301,31 @@ void dismiss_review_from_table(TableUiState& state, bool enabled, float overlay_
     if (!enabled || !io.MouseDown[0]) state.backdrop_pressed = false;
 }
 
+struct ReviewLayoutChoice {
+    ReviewLayout layout = ReviewLayout::BottomSheet;
+    float overlay_w = 0.0f;
+    bool compact_desktop_split = false;
+};
+
+ReviewLayoutChoice choose_review_layout(const LayoutContext& c, ImVec2 total) {
+    const float d = c.density;
+    const bool short_window = c.low_height();
+    const bool desktop_medium_landscape = c.viewport == ViewportClass::MediumTablet &&
+        c.pointer == PointerMode::Mouse && total.x >= 640.0f * d && total.x > total.y;
+    if (short_window) {
+        if (c.pointer == PointerMode::Mouse) {
+            if (total.x >= 660.0f * d) return {ReviewLayout::Split, 0.0f, true};
+            return {ReviewLayout::FullPage, total.x, false};
+        }
+        const float overlay_w = landscape_review_width(total, d);
+        return {overlay_w == total.x ? ReviewLayout::FullPage : ReviewLayout::SideOverlay, overlay_w, false};
+    }
+    if (!c.portrait_sheet() || desktop_medium_landscape) {
+        return {ReviewLayout::Split, 0.0f, desktop_medium_landscape && total.x < 900.0f * d};
+    }
+    return {ReviewLayout::BottomSheet, 0.0f, false};
+}
+
 } // namespace
 
 bool close_table_review(const AppController& app) {
@@ -324,19 +354,10 @@ void render_table_view(AppController& app) {
     }
     const bool revealed = app.has_revealed();
     const bool review_open = revealed && !state.review_closed;
-    const bool short_window = c.low_height();
-    const bool desktop_short_split = short_window && c.pointer == PointerMode::Mouse && total.x >= 660.0f * d;
-    const bool desktop_short_full = short_window && c.pointer == PointerMode::Mouse && !desktop_short_split;
-    const bool compact_desktop_split = desktop_short_split ||
-        (c.viewport == ViewportClass::MediumTablet && c.pointer == PointerMode::Mouse &&
-         total.x >= 640.0f * d && total.x < 900.0f * d && total.x > total.y);
-    const float overlay_w = desktop_short_full ? total.x : ((short_window && !desktop_short_split) ? landscape_review_width(total, d) : 0.0f);
-    const bool desktop_split = desktop_short_split || !c.portrait_sheet() ||
-        (c.viewport == ViewportClass::MediumTablet && c.pointer == PointerMode::Mouse &&
-         total.x >= 640.0f * d && total.x > total.y);
-    const auto layout = desktop_short_full ? ReviewLayout::FullPage
-        : ((short_window && !desktop_short_split) ? (overlay_w == total.x ? ReviewLayout::FullPage : ReviewLayout::SideOverlay)
-                                                 : (desktop_split ? ReviewLayout::Split : ReviewLayout::BottomSheet));
+    const auto choice = choose_review_layout(c, total);
+    const auto layout = choice.layout;
+    const float overlay_w = choice.overlay_w;
+    const bool compact_desktop_split = choice.compact_desktop_split;
     const bool bottom = layout == ReviewLayout::BottomSheet;
     const bool split = layout == ReviewLayout::Split;
     const bool full_review = review_open && layout == ReviewLayout::FullPage;

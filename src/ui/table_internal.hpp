@@ -62,6 +62,8 @@ HandRows hand_rows(float room, bool drawn, bool annotated, bool compact_readonly
 void fit_compact_rows(HandRows& rows, size_t count, float avail_h, float min_w, float density);
 UkeireTrayMetrics measure_ukeire_tray(float width, float pad, UkeireTrayMode mode, bool compact_tray, int tile_count,
                                       float align_w = 0.0f, const char* label = nullptr);
+UkeireTrayMode pick_ukeire_tray_mode(float width, float pad, float avail_h, bool compact_tray,
+                                     const DiscardCandidate& candidate, float align_w = 0.0f);
 void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, float width, float pad,
                     UkeireTrayMode mode, bool compact_tray, float align_w = 0.0f);
 CompactReviewPlan solve_compact_review_layout(float width, float pad, float avail_h, size_t tile_count, bool drawn,

@@ -1053,31 +1053,57 @@ MT_TEST(stealth_theme_layout_and_tiles_without_overflow) {
 }
 
 MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
+    auto reveal_curated_discard = [](Screen& s, bool check_curated = true) {
+        s.app.start_puzzle_level("");
+        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
+        s.require(s.app.scene() == AppScene::MatchTable && (!check_curated || s.app.is_curated_puzzle_active()) && !hand.empty(),
+                  "failed to start curated puzzle");
+        s.app.submit_discard(hand.front());
+        s.require(s.app.has_revealed(), "failed to reveal curated review");
+        s.inspect("##coach_drawer", 14);
+    };
+    auto reveal_drill_discard = [](Screen& s, DrillMode mode, PhaseFilter phase) {
+        s.app.start_drill(mode, phase, false);
+        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
+        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
+            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
+            if (it != tiles.end()) tiles.erase(it);
+        }
+        s.require(s.app.scene() == AppScene::MatchTable && !tiles.empty(), "failed to start discard drill");
+        s.app.submit_discard(tiles.front());
+        s.require(s.app.has_revealed(), "failed to reveal drill review");
+        s.inspect("##coach_drawer", 14);
+    };
+    auto expect_visual_ukeire_tray = [](Screen& s, float min_h, const std::string& ctx, bool check_within_stage = false) {
+        auto* tray = s.window("##ukeire_tray");
+        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), ctx + ": ukeire tray missing painted tiles");
+        s.expect(tray->Size.y >= min_h, ctx + ": ukeire tray collapsed", std::to_string(tray->Size.y));
+        if (check_within_stage) {
+            const auto stage = s.window("##table_stage")->Rect();
+            s.expect(tray->Rect().Max.x <= stage.Max.x + 1.0f, ctx + ": ukeire tray clipped",
+                     describe(tray->Rect()) + " stage " + describe(stage));
+        }
+    };
+    auto expect_first_candidate_visible = [](Screen& s, const std::string& ctx) {
+        const auto& cands = s.app.current_review().analysis.candidates;
+        s.require(!cands.empty(), ctx + ": review missing candidates");
+        auto* drawer = s.window("##coach_drawer");
+        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
+        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
+                 ctx + ": first candidate row pushed below fold",
+                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+    };
+
     // 1. Compact windowed review (524x711, Mouse, CompactPortrait, curated puzzle)
     {
         Screen s({"WindowedCompact", 524, 711, 1.00f, PointerMode::Mouse, ViewportClass::CompactPortrait});
         s.phase("WindowedCompact/curated review");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(s.app.scene() == AppScene::MatchTable && s.app.is_curated_puzzle_active() && !hand.empty(),
-                  "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.require(s.app.has_revealed(), "failed to reveal review");
-        s.inspect("##coach_drawer", 14);
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), "ukeire tray missing painted tiles");
-        s.expect(tray->Size.y >= 70.0f, "ukeire tray collapsed to text-only on 524x711",
-                 std::to_string(tray->Size.y));
+        reveal_curated_discard(s);
+        expect_visual_ukeire_tray(s, 70.0f, "524x711");
         const auto log = s.frame(true);
         s.expect(log.find("切 ") != log.npos && log.find("进张") != log.npos, "ukeire tray missing summary text");
         s.settle();
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "review missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate row pushed below fold in compact drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_first_candidate_visible(s, "compact drawer 524x711");
         s.require(s.find_window("##puzzle_note_card") != nullptr, "curated puzzle note card missing");
         s.finish();
     }
@@ -1086,11 +1112,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopMediumWindow", 960, 720, 1.00f, PointerMode::Mouse, ViewportClass::MediumTablet});
         s.phase("DesktopMediumWindow/curated review");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(s.app.scene() == AppScene::MatchTable && !hand.empty(), "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s, false);
         const auto stage = s.window("##table_stage")->Rect();
         const auto panel = s.window("##review_panel")->Rect();
         const auto safe = s.safe_rect();
@@ -1105,11 +1127,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopWideFullscreen", 1920, 1009, 1.00f, PointerMode::Mouse, ViewportClass::ExpandedDesktop});
         s.phase("DesktopWideFullscreen/curated review");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(s.app.scene() == AppScene::MatchTable && !hand.empty(), "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s, false);
         const auto stage = s.window("##table_stage")->Rect();
         const auto panel = s.window("##review_panel")->Rect();
         s.expect(panel.GetWidth() >= 700.0f && stage.GetWidth() > panel.GetWidth(),
@@ -1136,13 +1154,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopShortLandscape", 800, 460, 1.00f, PointerMode::Mouse, ViewportClass::CompactLandscape});
         s.phase("DesktopShortLandscape/curated review");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(s.app.scene() == AppScene::MatchTable && s.app.is_curated_puzzle_active() && !hand.empty(),
-                  "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.require(s.app.has_revealed(), "failed to reveal review");
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s);
         auto* stage_win = s.window("##table_stage");
         const auto stage = stage_win->Rect();
         const auto panel = s.window("##review_panel")->Rect();
@@ -1153,18 +1165,8 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
         s.expect(std::abs(stage_win->ScrollMax.x) < 1.0f,
                  "short split table stage overflowed horizontally",
                  std::to_string(stage_win->ScrollMax.x));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), "short split ukeire tray missing painted tiles");
-        s.expect(tray->Rect().Max.x <= stage.Max.x + 1.0f && tray->Size.y >= 70.0f,
-                 "short split ukeire tray clipped or collapsed",
-                 describe(tray->Rect()) + " stage " + describe(stage));
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "review missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate row pushed below fold in short split drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_visual_ukeire_tray(s, 70.0f, "short split 800x460", true);
+        expect_first_candidate_visible(s, "short split 800x460");
         s.finish();
     }
 
@@ -1172,32 +1174,12 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"WindowedCompactDrill", 540, 720, 1.00f, PointerMode::Mouse, ViewportClass::CompactPortrait});
         s.phase("WindowedCompactDrill/specialty review");
-        s.app.start_drill(DrillMode::KoujueChaidada, PhaseFilter::Opening, false);
-        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
-        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
-            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
-            if (it != tiles.end()) tiles.erase(it);
-        }
-        s.require(s.app.scene() == AppScene::MatchTable && !tiles.empty(), "failed to start KoujueChaidada drill");
-        s.app.submit_discard(tiles.front());
-        s.require(s.app.has_revealed(), "failed to reveal specialty drill review");
-        s.inspect("##coach_drawer", 14);
-        auto* stage_win = s.window("##table_stage");
-        s.expect(stage_win->ScrollMax.y <= 2.0f,
+        reveal_drill_discard(s, DrillMode::KoujueChaidada, PhaseFilter::Opening);
+        s.expect(s.window("##table_stage")->ScrollMax.y <= 2.0f,
                  "compact drill hand tiles overflowed stage height behind bottom sheet",
-                 std::to_string(stage_win->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), "compact drill ukeire tray missing painted tiles");
-        s.expect(tray->Size.y >= 70.0f,
-                 "compact drill ukeire tray collapsed to text-only bar",
-                 std::to_string(tray->Size.y));
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "specialty drill review missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate row pushed below fold in compact drill drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+                 std::to_string(s.window("##table_stage")->ScrollMax.y));
+        expect_visual_ukeire_tray(s, 70.0f, "compact drill 540x720");
+        expect_first_candidate_visible(s, "compact drill 540x720");
         s.finish();
     }
 
@@ -1205,16 +1187,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopMediumLandscape", 760, 560, 1.00f, PointerMode::Mouse, ViewportClass::MediumTablet});
         s.phase("DesktopMediumLandscape/random match review");
-        s.app.start_drill(DrillMode::RandomMatch, PhaseFilter::Middle, false);
-        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
-        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
-            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
-            if (it != tiles.end()) tiles.erase(it);
-        }
-        s.require(s.app.scene() == AppScene::MatchTable && !tiles.empty(), "failed to start medium landscape match");
-        s.app.submit_discard(tiles.front());
-        s.require(s.app.has_revealed(), "failed to reveal medium landscape review");
-        s.inspect("##coach_drawer", 14);
+        reveal_drill_discard(s, DrillMode::RandomMatch, PhaseFilter::Middle);
         auto* stage_win = s.window("##table_stage");
         const auto stage = stage_win->Rect();
         const auto panel = s.window("##review_panel")->Rect();
@@ -1225,18 +1198,8 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
         s.expect(std::abs(stage_win->ScrollMax.x) < 1.0f && stage_win->ScrollMax.y <= 2.0f,
                  "medium landscape split stage overflowed",
                  std::to_string(stage_win->ScrollMax.x) + "," + std::to_string(stage_win->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(), "medium split ukeire tray missing painted tiles");
-        s.expect(tray->Size.y >= 70.0f && tray->Rect().Max.x <= stage.Max.x + 1.0f,
-                 "medium split ukeire tray collapsed or clipped",
-                 describe(tray->Rect()) + " stage " + describe(stage));
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "medium landscape review missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate row pushed below fold in medium split drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_visual_ukeire_tray(s, 70.0f, "medium split 760x560", true);
+        expect_first_candidate_visible(s, "medium split 760x560");
         s.finish();
     }
 
@@ -1277,11 +1240,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopShortNarrowFullPage", 640, 460, 1.00f, PointerMode::Mouse, ViewportClass::CompactLandscape});
         s.phase("DesktopShortNarrowFullPage/no overlap");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(!hand.empty(), "failed to start puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s, false);
         const auto panel = s.window("##review_panel")->Rect();
         const auto safe = s.safe_rect();
         s.require(!s.find_window("##table_stage"), "narrow short desktop window should use full-page review instead of overlapping hand");
@@ -1296,24 +1255,11 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"SmallPortraitNoHandClip", 480, 600, 1.00f, PointerMode::Mouse, ViewportClass::CompactPortrait});
         s.phase("SmallPortraitNoHandClip/compact drill");
-        s.app.start_drill(DrillMode::KoujueChaidada, PhaseFilter::Opening, false);
-        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
-        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
-            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
-            if (it != tiles.end()) tiles.erase(it);
-        }
-        s.app.submit_discard(tiles.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_drill_discard(s, DrillMode::KoujueChaidada, PhaseFilter::Opening);
         s.expect(s.window("##table_stage")->ScrollMax.y <= 2.0f,
                  "small portrait drill stage clipped second row of hand tiles",
                  std::to_string(s.window("##table_stage")->ScrollMax.y));
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate pushed below fold in small portrait drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_first_candidate_visible(s, "small portrait 480x600");
         s.finish();
     }
 
@@ -1321,14 +1267,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"MediumCompactSplit640", 640, 540, 1.00f, PointerMode::Mouse, ViewportClass::MediumTablet});
         s.phase("MediumCompactSplit640/drill review");
-        s.app.start_drill(DrillMode::KoujueChaidada, PhaseFilter::Opening, false);
-        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
-        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
-            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
-            if (it != tiles.end()) tiles.erase(it);
-        }
-        s.app.submit_discard(tiles.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_drill_discard(s, DrillMode::KoujueChaidada, PhaseFilter::Opening);
         const auto stage = s.window("##table_stage")->Rect();
         const auto panel = s.window("##review_panel")->Rect();
         s.expect(near(stage.Max.x, panel.Min.x, 2.0f), "640x540 medium landscape desktop should split side-by-side",
@@ -1336,42 +1275,19 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
         s.expect(s.window("##table_stage")->ScrollMax.y <= 2.0f,
                  "640x540 medium split stage clipped hand tiles",
                  std::to_string(s.window("##table_stage")->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty() && tray->Size.y >= 70.0f,
-                  "640x540 medium split ukeire tray collapsed to text-only");
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate pushed below fold in 640x540 split drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_visual_ukeire_tray(s, 70.0f, "medium split 640x540");
+        expect_first_candidate_visible(s, "medium split 640x540");
         s.finish();
     }
     {
         Screen s({"MediumNarrowBottomSheet620", 620, 640, 1.00f, PointerMode::Mouse, ViewportClass::MediumTablet});
         s.phase("MediumNarrowBottomSheet620/drill review");
-        s.app.start_drill(DrillMode::KoujueChaidada, PhaseFilter::Opening, false);
-        auto tiles = s.app.current_scenario().self_hand.to_sorted_tiles();
-        if (const auto drawn = s.app.current_scenario().self_hand.drawn_tile; is_valid_tile(drawn)) {
-            const auto it = std::find(tiles.begin(), tiles.end(), drawn);
-            if (it != tiles.end()) tiles.erase(it);
-        }
-        s.app.submit_discard(tiles.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_drill_discard(s, DrillMode::KoujueChaidada, PhaseFilter::Opening);
         s.expect(s.window("##table_stage")->ScrollMax.y <= 2.0f,
                  "medium narrow bottom sheet stage clipped hand tiles",
                  std::to_string(s.window("##table_stage")->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty() && tray->Size.y >= 70.0f,
-                  "medium narrow bottom sheet ukeire tray collapsed to text-only");
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate pushed below fold in medium narrow bottom sheet drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+        expect_visual_ukeire_tray(s, 70.0f, "medium bottom sheet 620x640");
+        expect_first_candidate_visible(s, "medium bottom sheet 620x640");
         s.finish();
     }
 
@@ -1379,23 +1295,14 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopShortReviewClosed", 800, 440, 1.00f, PointerMode::Mouse, ViewportClass::CompactLandscape});
         s.phase("DesktopShortReviewClosed/closed drawer visual ukeire");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(!hand.empty(), "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s, false);
         s.click("###review_back_to_question", "##review_panel");
         s.inspect("##table_stage");
         auto* stage_win = s.window("##table_stage");
         s.expect(stage_win->ScrollMax.y <= 2.0f,
                  "short closed-review pure-hand stage overflowed vertically",
                  std::to_string(stage_win->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(),
-                  "short closed-review ukeire tray missing painted wait tiles");
-        s.expect(tray->Size.y >= 70.0f,
-                 "short closed-review ukeire tray collapsed to text-only bar",
-                 std::to_string(tray->Size.y));
+        expect_visual_ukeire_tray(s, 70.0f, "short closed-review 800x440");
         s.finish();
     }
 
@@ -1403,11 +1310,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"DesktopVeryShortSplit853x303", 853, 303, 1.00f, PointerMode::Mouse, ViewportClass::CompactLandscape});
         s.phase("DesktopVeryShortSplit853x303/visual ukeire");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(!hand.empty(), "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
+        reveal_curated_discard(s, false);
         auto* stage_win = s.window("##table_stage");
         const auto stage = stage_win->Rect();
         const auto panel = s.window("##review_panel")->Rect();
@@ -1417,12 +1320,7 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
         s.expect(stage_win->ScrollMax.y <= 2.0f,
                  "853x303 split stage overflowed vertically",
                  std::to_string(stage_win->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(),
-                  "853x303 ukeire tray missing painted wait tiles");
-        s.expect(tray->Size.y >= 70.0f,
-                 "853x303 ukeire tray collapsed to text-only",
-                 std::to_string(tray->Size.y));
+        expect_visual_ukeire_tray(s, 70.0f, "very short split 853x303");
         s.finish();
     }
 
@@ -1430,28 +1328,12 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
     {
         Screen s({"CompactShortSquare524x501", 524, 501, 1.00f, PointerMode::Mouse, ViewportClass::CompactPortrait});
         s.phase("CompactShortSquare524x501/inline visual ukeire");
-        s.app.start_puzzle_level("");
-        const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
-        s.require(!hand.empty(), "failed to start curated puzzle");
-        s.app.submit_discard(hand.front());
-        s.inspect("##coach_drawer", 14);
-        auto* stage_win = s.window("##table_stage");
-        s.expect(stage_win->ScrollMax.y <= 2.0f,
+        reveal_curated_discard(s, false);
+        s.expect(s.window("##table_stage")->ScrollMax.y <= 2.0f,
                  "524x501 compact bottom-sheet stage overflowed vertically",
-                 std::to_string(stage_win->ScrollMax.y));
-        auto* tray = s.window("##ukeire_tray");
-        s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty(),
-                  "524x501 ukeire tray missing painted wait tiles");
-        s.expect(tray->Size.y >= 46.0f,
-                 "524x501 ukeire tray collapsed to text-only bar",
-                 std::to_string(tray->Size.y));
-        const auto& cands = s.app.current_review().analysis.candidates;
-        s.require(!cands.empty(), "missing candidates");
-        auto* drawer = s.window("##coach_drawer");
-        const auto first_cand = s.item("##row_" + std::to_string(cands.front().tile), "##coach_drawer");
-        s.expect(first_cand.rect.Max.y <= drawer->InnerRect.Max.y + 1.0f,
-                 "first candidate pushed below fold in 524x501 drawer",
-                 describe(first_cand.rect) + " drawer " + describe(drawer->InnerRect));
+                 std::to_string(s.window("##table_stage")->ScrollMax.y));
+        expect_visual_ukeire_tray(s, 46.0f, "short square 524x501");
+        expect_first_candidate_visible(s, "short square 524x501");
         s.finish();
     }
 }
