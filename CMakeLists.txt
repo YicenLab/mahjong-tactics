@@ -139,6 +139,7 @@ set(MT_UI_COMMON_SOURCES
     src/ui/touch_scroll.cpp
     src/ui/tile_renderer.cpp
     src/ui/lobby_view.cpp
+    src/ui/beginner_course_blocks.cpp
     src/ui/beginner_course_view.cpp
     src/ui/puzzle_bank_view.cpp
     src/ui/table_layout.cpp
@@ -146,6 +147,7 @@ set(MT_UI_COMMON_SOURCES
     src/ui/table_drills.cpp
     src/ui/table_view.cpp
     src/ui/coach_drawer.cpp
+    src/ui/settings_tabs.cpp
     src/ui/settings_overlay.cpp
     src/ui/memory_dojo_view.cpp
     src/ui/tools_views.cpp
