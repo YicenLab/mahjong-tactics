@@ -77,6 +77,19 @@ void opponent_panel(const char* id, const std::string& name, Suit missing, const
     ImGui::PopStyleColor();
 }
 
+void render_compact_status_line(TableUiState& state, const TableScenario& sc, float width) {
+    const auto& p = palette();
+    const int wall = sc.visible_pool.wall_remaining;
+    const bool missing = sc.self_void_suit != Suit::None;
+    const bool cleared = missing && !sc.self_hand.has_suit(sc.self_void_suit);
+    const std::string turn = "第 " + std::to_string(sc.turn) + " 巡 · " + phase_to_zh(sc.phase);
+    const std::string wall_text = "牌山 " + std::to_string(wall) + " 张";
+    const std::string suit = missing ? "缺" + suit_to_zh(sc.self_void_suit) + (cleared ? "（已清缺）" : "（待打缺）") : "";
+    const std::string warning = wall <= 4 ? "海底预警" : wall <= 16 ? "查大叫窗口" : "";
+    center_line(state, turn + " · " + wall_text + (suit.empty() ? "" : " · " + suit) + (warning.empty() ? "" : " · " + warning),
+                width, wall <= 4 ? p.sem_danger : p.felt_text_main);
+}
+
 void compass(TableUiState& state, const TableScenario& sc, float width, bool roomy) {
     const auto& p = palette();
     const float d = LayoutContext::current().density;
@@ -100,8 +113,7 @@ void compass(TableUiState& state, const TableScenario& sc, float width, bool roo
         if (!warning.empty()) center_line(state, warning, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.sem_flaw);
         else if (sc.self_has_void_advantage) center_line(state, "拥有缺门速度优势", ImGui::GetContentRegionAvail().x, p.accent_primary);
     } else {
-        center_line(state, turn + " · " + wall_text + (suit.empty() ? "" : " · " + suit) + (warning.empty() ? "" : " · " + warning),
-                    ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.felt_text_main);
+        render_compact_status_line(state, sc, ImGui::GetContentRegionAvail().x);
     }
     ImGui::PopFont();
     ImGui::EndChild();
@@ -186,20 +198,25 @@ float situation(TableUiState& state, const TableScenario& sc, float width, float
         ImGui::SetCursorPos({(width - center) * 0.5f, y});
         compass(state, sc, center, true);
         y = std::max({item_end_local().y, bottom_left, bottom_right}) + gap;
+    } else if (reduced) {
+        ImGui::SetCursorPos({pad, y});
+        ImGui::PushFont(small_font());
+        render_compact_status_line(state, sc, content);
+        ImGui::PopFont();
+        y = item_end_local().y + 4.0f * ctx.density;
     } else {
-        if (!reduced) {
-            const float col = (content - 2.0f * gap) / 3.0f;
-            const int rows = low ? 0 : (ctx.viewport == ViewportClass::MediumTablet ? 2 : 1);
-            const float left = panel(2, "##opp_left", pad, y, col, rows);
-            const float across = panel(1, "##opp_across", pad + col + gap, y, col, rows);
-            const float right = panel(0, "##opp_right", pad + (col + gap) * 2.0f, y, col, rows);
-            y = std::max({left, across, right}) + gap;
-        }
+        const float col = (content - 2.0f * gap) / 3.0f;
+        const bool compact_height_rivers = ctx.safe_size().y < 640.0f * ctx.density;
+        const int rows = low ? 0 : (ctx.viewport == ViewportClass::MediumTablet && !compact_height_rivers ? 2 : 1);
+        const float left = panel(2, "##opp_left", pad, y, col, rows);
+        const float across = panel(1, "##opp_across", pad + col + gap, y, col, rows);
+        const float right = panel(0, "##opp_right", pad + (col + gap) * 2.0f, y, col, rows);
+        y = std::max({left, across, right}) + gap;
         ImGui::SetCursorPos({pad, y});
         compass(state, sc, content, false);
         y = item_end_local().y + gap;
     }
-    const float panel_fill = (classic ? 2.0f : 1.0f) * gap;
+    const float panel_fill = reduced ? 0.0f : (classic ? 2.0f : 1.0f) * gap;
     if (!reduced && !sc.self_discards.empty()) {
         const float span = classic ? std::min(content, 580.0f * ctx.density) : content;
         ImGui::SetCursorPos({(width - span) * 0.5f, y});
@@ -209,16 +226,17 @@ float situation(TableUiState& state, const TableScenario& sc, float width, float
     return y + panel_fill;
 }
 
-float puzzle_prompt(AppController& app, TableUiState& state, float w, float y, float pad, bool reduced) {
+float puzzle_prompt(AppController& app, TableUiState& state, float w, float y, float pad, bool reduced, float align_w) {
     const auto& p = palette();
     const auto& c = LayoutContext::current();
     const auto& sc = app.current_scenario();
     const float d = c.density;
     if (reduced) return y;
-    const float width = std::min(780.0f * d, w - 2.0f * pad);
+    const float width = std::min(std::max(780.0f * d, align_w), w - 2.0f * pad);
+    const bool wide_card = width >= 840.0f * d;
     ImGui::SetCursorPos({(w - width) * 0.5f, y});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f * d, 10.0f * d});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {(wide_card ? 18.0f : 12.0f) * d, (wide_card ? 13.0f : 10.0f) * d});
     ImGui::BeginChild("##puzzle_stage_card", {width, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();

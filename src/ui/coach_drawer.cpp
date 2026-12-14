@@ -32,15 +32,15 @@ void source_badge(const std::string& label, const ImVec4& color) {
     ImGui::PopFont();
 }
 
-void render_verdict(const OfflineReview& rev) {
+void render_verdict(const OfflineReview& rev, bool compact_header) {
     const auto& p = palette();
     ImVec4 v_col = p.sem_optimal, v_bg = p.sem_optimal_bg;
     if (rev.grade == VerdictGrade::Acceptable) { v_col = p.sem_acceptable; v_bg = p.sem_accept_bg; }
     else if (rev.grade == VerdictGrade::EfficiencyFlaw) { v_col = p.sem_flaw; v_bg = p.sem_flaw_bg; }
     else if (rev.grade == VerdictGrade::MajorMistake) { v_col = p.sem_danger; v_bg = p.sem_danger_bg; }
 
-    begin_card("##verdict_card", v_bg);
-    ImGui::PushFont(fonts().heading ? fonts().heading : ImGui::GetFont());
+    begin_card("##verdict_card", v_bg, 12.0f, compact_header ? 7.0f : 10.0f);
+    ImGui::PushFont(compact_header ? bold_font() : (fonts().heading ? fonts().heading : ImGui::GetFont()));
     wrapped(v_col, rev.verdict_title);
     ImGui::PopFont();
     wrapped(p.ink_primary, rev.headline_summary);
@@ -50,7 +50,7 @@ void render_verdict(const OfflineReview& rev) {
         ImGui::PopFont();
     }
     end_card();
-    vertical_gap(8.0f);
+    vertical_gap(compact_header ? 4.0f : 8.0f);
 }
 
 void render_puzzle_note(const TableScenario& sc) {
@@ -479,9 +479,11 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         coach_ui.show_all_candidates = false;
         coach_ui.followup_buf[0] = '\0';
     }
+    const bool compact_header = ctx.low_height() || drawer_height < 360.0f * ctx.density;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.drawer_bg);
-    const float pad = (ctx.compact() ? 12.0f : 20.0f) * ctx.density;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 16.0f * ctx.density));
+    const float pad = (ctx.compact() ? 12.0f : (ctx.viewport == ViewportClass::ExpandedDesktop ? 22.0f : 20.0f)) * ctx.density;
+    const float pad_y = (compact_header ? 8.0f : 16.0f) * ctx.density;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad_y));
     if (new_round) ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
     const bool visible = ImGui::BeginChild("##coach_drawer", ImVec2(drawer_width, drawer_height), ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
@@ -496,7 +498,7 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(fp.x, std::max(fp.y, (ctx.min_tap_target() - ImGui::GetFontSize()) * 0.5f)));
         const auto& sc = app.current_scenario();
         const auto& rev = app.current_review();
-        render_verdict(rev);
+        render_verdict(rev, compact_header);
         const float content_w = ImGui::GetContentRegionAvail().x;
         const bool narrow = content_w < std::max(380.0f * ctx.density, 21.0f * ImGui::GetFontSize());
         if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::PengGangDecision || sc.mode == DrillMode::TenpaiSpeed) {
@@ -504,13 +506,14 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         } else {
             render_candidates(app, rev, narrow);
         }
+        const float section_gap = ctx.viewport == ViewportClass::ExpandedDesktop ? 12.0f : 10.0f;
         if (!sc.curated_explanation.empty()) {
-            vertical_gap(10.0f);
+            vertical_gap(section_gap);
             render_puzzle_note(sc);
         }
-        vertical_gap(10.0f);
+        vertical_gap(section_gap);
         render_citations(rev);
-        vertical_gap(8.0f);
+        vertical_gap(ctx.low_height() ? 6.0f : 8.0f);
         ImGui::Separator();
         ImGui::Spacing();
         render_ai(app);

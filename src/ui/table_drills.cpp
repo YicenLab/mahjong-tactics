@@ -26,8 +26,17 @@ void table_review_actions(AppController& app, float width, float pad, float y, A
         (c.show_shortcuts() ? "收藏到错题本 (S)" : "收藏到错题本");
     const float gap = 8.0f * c.density;
     const float max_w = width - 2.0f * pad;
-    const float pw = std::min(button_width(prev), max_w), nw = std::min(button_width(next), max_w), bw = std::min(button_width(bookmark), max_w);
-    const float total = nw + bw + gap + (puzzle ? pw + gap : 0.0f);
+    float pw = std::min(button_width(prev), max_w);
+    float nw = std::min(button_width(next), max_w);
+    float bw = std::min(button_width(bookmark), max_w);
+    float total = nw + bw + gap + (puzzle ? pw + gap : 0.0f);
+    if (total > max_w) {
+        next = puzzle ? "下一关###table_next" : "下一题###table_next";
+        bookmark = app.current_bookmarked ? "已收藏" : "收藏";
+        nw = std::min(button_width(next), max_w);
+        bw = std::min(button_width(bookmark), max_w);
+        total = nw + bw + gap + (puzzle ? pw + gap : 0.0f);
+    }
     if (total <= max_w) ImGui::SetCursorPos({(width - total) * 0.5f, y});
     else ImGui::SetCursorPos({pad, y});
     auto place = [&](float w) {
@@ -47,7 +56,8 @@ void table_review_actions(AppController& app, float width, float pad, float y, A
 }
 
 void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> tiles, float width, float height, float y, float pad,
-                  bool reduced, bool desktop_buttons, AfterFrame& action) {
+                  bool reduced, bool desktop_buttons, AfterFrame& action,
+                  PureHandSpacing pure_spacing, float align_w) {
     const auto& sc = app.current_scenario();
     const auto& p = palette();
     const auto& c = LayoutContext::current();
@@ -58,8 +68,9 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
     if (const auto it = std::find(tiles.begin(), tiles.end(), drawn); is_valid_tile(drawn) && it != tiles.end()) tiles.erase(it);
     else drawn = kInvalidTile;
     const bool compact_readonly = revealed && reduced;
-    const auto rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed, compact_readonly);
-    const float hand_h = rows.height(tiles.size() + (is_valid_tile(drawn) ? 1u : 0u));
+    auto rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed, compact_readonly);
+    const size_t total_tiles = tiles.size() + (is_valid_tile(drawn) ? 1u : 0u);
+    float hand_h = rows.height(total_tiles);
     const auto preview = app.preview_candidate_tile();
     const auto& rev = app.current_review();
 
@@ -87,8 +98,19 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
     const float badge_gap = revealed ? (compact_readonly ? 26.0f : 34.0f) * d : 7.0f * d;
     if (sc.pure_hand_mode && !reduced) {
         if (preview_cand) {
-            ImGui::SetCursorPos({pad, y + (revealed ? 16.0f * d : 0.0f)});
-            ukeire_preview(state, *preview_cand, width, pad, c.low_height(), false);
+            const bool compact_tray = c.low_height();
+            const float tray_top = y + pure_spacing.card_to_tray;
+            const float tray_gap = pure_spacing.tray_to_hand > 0.0f ? pure_spacing.tray_to_hand : badge_gap;
+            const float action_gap = pure_spacing.hand_to_actions > 0.0f ? pure_spacing.hand_to_actions : 24.0f * d;
+            const float actions_reserve = (desktop_buttons && revealed)
+                ? (action_height(40.0f * d) + action_gap + 10.0f * d)
+                : (is_valid_tile(drawn) ? 20.0f : 10.0f) * d;
+            const float avail_for_tray = height - tray_top - hand_h - tray_gap - actions_reserve;
+            const auto tray_mode = avail_for_tray >= 78.0f * d
+                ? UkeireTrayMode::Stacked
+                : (avail_for_tray >= 52.0f * d ? UkeireTrayMode::Inline : UkeireTrayMode::TextOnly);
+            ImGui::SetCursorPos({pad, tray_top});
+            ukeire_preview(state, *preview_cand, width, pad, tray_mode, compact_tray, align_w);
             y = item_end_local().y;
         }
         y = draw_melds_line(y);
@@ -101,32 +123,39 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
             ImGui::PopFont();
             y = item_end_local().y;
         }
-        const float min_y = y + (revealed ? badge_gap : 18.0f * d);
+        const float min_y = y + (revealed ? (pure_spacing.tray_to_hand > 0.0f ? pure_spacing.tray_to_hand : badge_gap) : 18.0f * d);
         const float bottom_anchor = height - hand_h - (desktop_buttons && revealed ? 78.0f * d : (is_valid_tile(drawn) ? 23.0f : 16.0f) * d);
         y = revealed ? min_y : std::clamp(min_y + 18.0f * d, min_y, std::max(min_y, bottom_anchor));
     } else if (compact_readonly) {
-        const float avail_for_tray = height - y - hand_h - badge_gap - 10.0f * d;
+        const float footer_reserve = desktop_buttons
+            ? (action_height(40.0f * d) + 22.0f * d)
+            : (is_valid_tile(drawn) ? 30.0f : 20.0f) * d;
+        const float avail_h = std::max(1.0f, height - y - footer_reserve);
+        const auto plan = solve_compact_review_layout(width, pad, avail_h, total_tiles, is_valid_tile(drawn), preview_cand, d);
+        rows = plan.rows;
+        hand_h = rows.height(total_tiles);
         if (preview_cand) {
-            const bool text_only = c.low_height() || avail_for_tray < 76.0f * d;
-            const auto tray_m = measure_ukeire_tray(width, pad, text_only, true, static_cast<int>(preview_cand->ukeire.tiles.size()));
-            const float group_h = tray_m.est_h + badge_gap + hand_h;
-            const float group_top = y + std::max(4.0f * d, (height - y - group_h) * 0.42f);
+            const float group_h = plan.tray.est_h + plan.badge_gap + hand_h;
+            const float group_top = y + std::max(2.0f * d, (avail_h - group_h) * 0.42f);
             ImGui::SetCursorPos({pad, group_top});
-            ukeire_preview(state, *preview_cand, width, pad, text_only, true);
-            y = std::max(item_end_local().y + badge_gap, group_top + tray_m.est_h + badge_gap);
+            ukeire_preview(state, *preview_cand, width, pad, plan.tray_mode, true);
+            y = std::max(item_end_local().y + plan.badge_gap, group_top + plan.tray.est_h + plan.badge_gap);
         } else {
-            y = std::max(y + 16.0f * d, y + (height - y - hand_h) * 0.5f);
+            y = std::max(y + 12.0f * d, y + (avail_h - hand_h) * 0.5f);
         }
     } else {
         y = draw_melds_line(y);
         const float footer = desktop_buttons && revealed ? 78.0f * d : (is_valid_tile(drawn) ? 23.0f : 16.0f) * d;
         float hand_y = std::max(y + (revealed ? badge_gap : 7.0f * d), height - hand_h - footer);
         if (preview_cand) {
-            const bool text_only = reduced || c.low_height();
-            const auto tray_m = measure_ukeire_tray(width, pad, text_only, false, static_cast<int>(preview_cand->ukeire.tiles.size()));
+            const float avail_for_tray = hand_y - y - badge_gap - 4.0f * d;
+            const auto tray_mode = (!reduced && avail_for_tray >= 82.0f * d)
+                ? UkeireTrayMode::Stacked
+                : (!reduced && avail_for_tray >= 54.0f * d ? UkeireTrayMode::Inline : UkeireTrayMode::TextOnly);
+            const auto tray_m = measure_ukeire_tray(width, pad, tray_mode, false, static_cast<int>(preview_cand->ukeire.tiles.size()));
             const float tray_y = std::max(y + 4.0f * d, hand_y - tray_m.est_h - badge_gap);
             ImGui::SetCursorPos({pad, tray_y});
-            ukeire_preview(state, *preview_cand, width, pad, text_only, false);
+            ukeire_preview(state, *preview_cand, width, pad, tray_mode, false);
             hand_y = std::max(hand_y, item_end_local().y + badge_gap);
         }
         if (!revealed && confirm && c.pointer == PointerMode::Touch) {
@@ -168,25 +197,29 @@ void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> t
         }
     });
     if (desktop_buttons && revealed) {
+        const float action_gap = pure_spacing.hand_to_actions > 0.0f ? pure_spacing.hand_to_actions : 24.0f * d;
         const float btn_y = sc.pure_hand_mode && !reduced
-            ? y + hand_h + 24.0f * d
-            : std::max(height - action_height(40.0f * d) - 14.0f * d, y + hand_h + 22.0f * d);
+            ? y + hand_h + action_gap
+            : std::max(height - action_height(40.0f * d) - 14.0f * d, y + hand_h + (reduced ? 14.0f : 22.0f) * d);
         table_review_actions(app, width, pad, btn_y, action);
     } else {
         ImGui::Dummy({0, is_valid_tile(drawn) ? 14.0f * d : 4.0f * d});
     }
 }
 
-void group_hand(AppController& app, TableUiState& state, const std::vector<TileId>& hand, float width, float y, float pad, bool swapping) {
+void group_hand(AppController& app, TableUiState& state, const std::vector<TileId>& hand, float width, float y, float pad, bool swapping,
+                bool compact_readonly, float avail_h) {
     const auto& c = LayoutContext::current();
     const auto& p = palette();
     const auto& sc = app.current_scenario();
+    const float d = c.density;
     const bool revealed = app.has_revealed();
     auto& selected = app.swap_selected_indices;
     std::array<int, kMaxTileTypes> copies{};
     if (swapping && revealed) for (const auto t : app.current_review().swap_three_report.recommended_tiles)
         if (is_valid_tile(t)) ++copies[t];
-    const auto rows = hand_rows(width - 2.0f * pad, false, revealed && swapping);
+    auto rows = hand_rows(width - 2.0f * pad, false, revealed && swapping, compact_readonly);
+    if (compact_readonly) fit_compact_rows(rows, hand.size(), avail_h, 22.0f * d, d);
     const auto tile = [&](TileId t, int i, bool, TileVisualOptions vo) {
         const auto iterator = std::find(selected.begin(), selected.end(), i);
         const bool on = iterator != selected.end();
@@ -311,10 +344,25 @@ void tenpai_picker(AppController& app, float width, float pad) {
     }
 }
 
-void meld_prompt(const TableScenario& sc, float width, float y, float pad) {
+void meld_prompt(const TableScenario& sc, float width, float y, float pad, bool compact) {
     const auto& p = palette();
     const float d = LayoutContext::current().density;
     const auto& offer = sc.meld_opportunity;
+    const auto name = offer.from_seat == 0 ? std::string("我方摸入第 4 张") : sc.opponents[std::clamp(offer.from_seat - 1, 0, 2)].name + "打出";
+    if (compact) {
+        ImGui::SetCursorPos({pad, y});
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8.0f * d, 4.0f * d});
+        ImGui::BeginChild("##meld_prompt", {width - 2.0f * pad, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleVar();
+        ImGui::PushFont(small_font());
+        wrapped(p.accent_primary, name + "【" + tile_to_zh(offer.target_tile) + "】 · 碰杠抉择");
+        ImGui::PopFont();
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        return;
+    }
     ImGui::SetCursorPos({pad, y});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10.0f * d, 8.0f * d});
@@ -326,7 +374,6 @@ void meld_prompt(const TableScenario& sc, float width, float y, float pad) {
     draw_tile_widget("pg_target_tile", offer.target_tile, o);
     ImGui::SameLine();
     ImGui::BeginGroup();
-    const auto name = offer.from_seat == 0 ? std::string("我方摸入第 4 张") : sc.opponents[std::clamp(offer.from_seat - 1, 0, 2)].name + "打出";
     ImGui::PushFont(bold_font());
     wrapped(p.accent_primary, name + "【" + tile_to_zh(offer.target_tile) + "】 · 碰杠抉择");
     ImGui::PopFont();

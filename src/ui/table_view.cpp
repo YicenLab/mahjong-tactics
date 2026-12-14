@@ -12,8 +12,10 @@ namespace {
 
 using table_detail::AfterFrame;
 using table_detail::center_line;
+using table_detail::compute_pure_hand_spacing;
 using table_detail::dingque_actions;
 using table_detail::discard_hand;
+using table_detail::fit_compact_rows;
 using table_detail::group_hand;
 using table_detail::hand_rows;
 using table_detail::landscape_review_width;
@@ -130,30 +132,34 @@ void render_stage(AppController& app, TableUiState& state, float width, float he
     float y = table_header(app, state, available, pad, true,
                            app.has_revealed() && state.review_closed, reduced);
     const auto hand = sc.self_hand.to_sorted_tiles();
+    table_detail::PureHandSpacing pure_spacing;
+    float pure_align_w = 0.0f;
     if (!sc.pure_hand_mode && !focused) y = situation(state, sc, available, y, pad, classic, reduced, river);
     else if (sc.pure_hand_mode) {
         if (!reduced) {
             const float room = available - 2.0f * pad;
             const auto rows = hand_rows(room, is_valid_tile(sc.self_hand.drawn_tile), app.has_revealed());
+            pure_align_w = rows.row_span(hand.size(), is_valid_tile(sc.self_hand.drawn_tile));
             const float hand_h = rows.height(hand.size());
             const float prompt_h = 104.0f * d;
+            const float actions_h = (desktop_buttons && app.has_revealed()) ? (action_height(40.0f * d) + 14.0f * d) : 16.0f * d;
             float tray_h = 0.0f;
             if (app.has_revealed()) {
                 const auto preview = app.preview_candidate_tile();
                 const auto& cands = app.current_review().analysis.candidates;
                 const auto it = std::find_if(cands.begin(), cands.end(), [preview](const auto& x) { return x.tile == preview; });
                 if (it != cands.end()) {
-                    tray_h = measure_ukeire_tray(available, pad, c.low_height(), false, static_cast<int>(it->ukeire.tiles.size())).est_h + 16.0f * d;
+                    const bool compact_tray = c.low_height();
+                    const auto tray_mode = (height - y) < (prompt_h + hand_h + actions_h + 110.0f * d)
+                        ? table_detail::UkeireTrayMode::TextOnly
+                        : table_detail::UkeireTrayMode::Stacked;
+                    tray_h = measure_ukeire_tray(available, pad, tray_mode, compact_tray, static_cast<int>(it->ukeire.tiles.size()), pure_align_w).est_h;
                 }
             }
-            const float actions_h = (desktop_buttons && app.has_revealed()) ? (action_height(40.0f * d) + 24.0f * d) : 16.0f * d;
-            const float gap_h = (app.has_revealed() ? 34.0f : 36.0f) * d;
-            const float est_block_h = prompt_h + tray_h + gap_h + hand_h + actions_h;
-            if (height - y > est_block_h + 40.0f * d) {
-                y += std::clamp((height - y - est_block_h) * 0.42f, 10.0f * d, 210.0f * d);
-            }
+            pure_spacing = compute_pure_hand_spacing(height - y, prompt_h, tray_h, hand_h, actions_h, app.has_revealed(), d);
+            y += pure_spacing.top_offset;
         }
-        y = puzzle_prompt(app, state, available, y + (classic ? 10.0f * d : 0.0f), pad, reduced);
+        y = puzzle_prompt(app, state, available, y + (classic ? 10.0f * d : 0.0f), pad, reduced, pure_align_w);
     } else if (!reduced) {
         ImGui::SetCursorPos({pad, y});
         ImGui::PushFont(small_font());
@@ -162,21 +168,27 @@ void render_stage(AppController& app, TableUiState& state, float width, float he
         y = ImGui::GetCursorPosY() + 6.0f * d;
     }
     if (!focused && !meld) {
-        discard_hand(app, state, hand, available, height, y, pad, reduced, desktop_buttons, action);
+        discard_hand(app, state, hand, available, height, y, pad, reduced, desktop_buttons, action, pure_spacing, pure_align_w);
         return;
     }
+    const bool compact_special = app.has_revealed() && reduced;
     if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree) {
         if (classic && !app.has_revealed()) y = std::max(y, height * 0.30f);
-        group_hand(app, state, hand, available, y + 10.0f * d, pad, sc.mode == DrillMode::SwapThree);
+        const float group_avail_h = height - y - (desktop_buttons && app.has_revealed() ? action_height(40.0f * d) + 28.0f * d : 16.0f * d);
+        group_hand(app, state, hand, available, y + 10.0f * d, pad, sc.mode == DrillMode::SwapThree, compact_special, group_avail_h);
         ImGui::Spacing();
         if (sc.mode == DrillMode::SwapThree) swap_actions(app, state, hand, available, pad);
         else dingque_actions(app, available, pad);
     } else {
-        if (meld && (!reduced || !app.has_revealed())) {
-            meld_prompt(sc, available, y, pad);
+        if (meld) {
+            meld_prompt(sc, available, y, pad, compact_special);
             y = ImGui::GetCursorPosY() + 8.0f * d;
         }
-        const auto rows = hand_rows(available - 2.0f * pad, false, false);
+        auto rows = hand_rows(available - 2.0f * pad, false, false, compact_special);
+        if (compact_special) {
+            const float avail_h = height - y - (desktop_buttons ? action_height(40.0f * d) + 28.0f * d : 16.0f * d);
+            fit_compact_rows(rows, hand.size(), avail_h, 22.0f * d, d);
+        }
         if (classic && meld) y = std::max(y, height - rows.height(hand.size()) - 88.0f * d);
         paint_hand(state, hand, rows, available, y + 4.0f * d, kInvalidTile, [&](TileId t, int i, bool, TileVisualOptions tile) {
             tile.highlighted = tile.lifted = meld && t == sc.meld_opportunity.target_tile;
@@ -185,7 +197,7 @@ void render_stage(AppController& app, TableUiState& state, float width, float he
         });
         ImGui::Spacing();
         if (meld) meld_actions(app, available, pad);
-        else tenpai_picker(app, available, pad);
+        else if (!compact_special) tenpai_picker(app, available, pad);
     }
     if (desktop_buttons && app.has_revealed()) table_review_actions(app, available, pad,
         std::max(height - action_height(40.0f * d) - 14.0f * d, ImGui::GetCursorPosY()), action);
@@ -313,12 +325,18 @@ void render_table_view(AppController& app) {
     const bool revealed = app.has_revealed();
     const bool review_open = revealed && !state.review_closed;
     const bool short_window = c.low_height();
-    const float overlay_w = short_window ? landscape_review_width(total, d) : 0.0f;
-    const bool desktop_split = !c.portrait_sheet() ||
+    const bool desktop_short_split = short_window && c.pointer == PointerMode::Mouse && total.x >= 660.0f * d;
+    const bool desktop_short_full = short_window && c.pointer == PointerMode::Mouse && !desktop_short_split;
+    const bool compact_desktop_split = desktop_short_split ||
         (c.viewport == ViewportClass::MediumTablet && c.pointer == PointerMode::Mouse &&
-         total.x >= 900.0f * d && total.x > total.y);
-    const auto layout = short_window ? (overlay_w == total.x ? ReviewLayout::FullPage : ReviewLayout::SideOverlay)
-        : (desktop_split ? ReviewLayout::Split : ReviewLayout::BottomSheet);
+         total.x >= 640.0f * d && total.x < 900.0f * d && total.x > total.y);
+    const float overlay_w = desktop_short_full ? total.x : ((short_window && !desktop_short_split) ? landscape_review_width(total, d) : 0.0f);
+    const bool desktop_split = desktop_short_split || !c.portrait_sheet() ||
+        (c.viewport == ViewportClass::MediumTablet && c.pointer == PointerMode::Mouse &&
+         total.x >= 640.0f * d && total.x > total.y);
+    const auto layout = desktop_short_full ? ReviewLayout::FullPage
+        : ((short_window && !desktop_short_split) ? (overlay_w == total.x ? ReviewLayout::FullPage : ReviewLayout::SideOverlay)
+                                                 : (desktop_split ? ReviewLayout::Split : ReviewLayout::BottomSheet));
     const bool bottom = layout == ReviewLayout::BottomSheet;
     const bool split = layout == ReviewLayout::Split;
     const bool full_review = review_open && layout == ReviewLayout::FullPage;
@@ -329,11 +347,12 @@ void render_table_view(AppController& app) {
     if (split && review_open) {
         state.desktop_fraction += (1.0f - state.desktop_fraction) * (1.0f - std::exp(-14.0f * std::min(ImGui::GetIO().DeltaTime, 0.05f)));
         if (state.desktop_fraction > 0.996f) state.desktop_fraction = 1.0f;
-        const float hand_space = c.pointer == PointerMode::Touch
-            ? 14.0f * c.min_tap_target() + 80.0f * d
-            : (total.x >= 1100.0f * d ? 640.0f * d : 500.0f * d);
+        const float hand_space = compact_desktop_split ? 340.0f * d
+            : (c.pointer == PointerMode::Touch ? 14.0f * c.min_tap_target() + 80.0f * d
+                                               : (total.x >= 1100.0f * d ? 640.0f * d : 500.0f * d));
         const float max_drawer = std::max(total.x * 0.36f, total.x - hand_space);
-        const float target_drawer = std::clamp(total.x * 0.42f, 420.0f * d, 760.0f * d);
+        const float min_drawer = (compact_desktop_split ? 290.0f : 420.0f) * d;
+        const float target_drawer = std::clamp(total.x * (compact_desktop_split ? 0.44f : 0.42f), min_drawer, 760.0f * d);
         const float full_width = std::min({target_drawer, max_drawer, total.x * 0.46f});
         // Do not squeeze a readable header into a transient strip while the drawer slides open.
         drawer_w = std::clamp(full_width * state.desktop_fraction, std::min(260.0f * d, full_width), full_width);
@@ -342,14 +361,16 @@ void render_table_view(AppController& app) {
         state.desktop_fraction = 0.0f;
     }
     if (bottom && review_open) {
-        const float fraction = c.viewport == ViewportClass::MediumTablet ? 0.46f : 0.58f;
+        const float fraction = c.viewport == ViewportClass::MediumTablet
+            ? (c.pointer == PointerMode::Mouse && total.y < 660.0f * d ? 0.54f : 0.46f)
+            : 0.58f;
         sheet_h = std::floor(total.y * (state.sheet_expanded ? 0.88f : fraction));
         stage_h -= sheet_h;
     }
 
     AfterFrame action = AfterFrame::None;
     int river = -1;
-    const bool reduced = bottom && review_open && stage_h < 460.0f * d;
+    const bool reduced = review_open && ((bottom && stage_h < 460.0f * d) || (split && (stage_h < 520.0f * d || stage_w < 500.0f * d)));
     const bool classic = split && stage_w >= 660.0f * d && stage_h >= 620.0f * d;
     if (!full_review) {
         const auto stage_round_id = ImGui::GetID("##table_scroll_round");
