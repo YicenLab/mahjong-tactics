@@ -76,6 +76,7 @@ add_library(mt_core STATIC
     src/core/situation.cpp
     src/core/sichuan_ruleset.cpp
     src/core/general_ruleset.cpp
+    src/core/ruleset_registry.cpp
     src/core/scenario_generator.cpp
 )
 target_include_directories(mt_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
