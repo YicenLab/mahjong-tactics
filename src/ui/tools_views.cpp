@@ -1,4 +1,5 @@
 #include "ui/tools_views.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 #include "ui/tile_renderer.hpp"
 
@@ -10,15 +11,6 @@
 
 namespace mt::ui {
 namespace {
-
-char g_custom_hand_buf[128] = "123m 456m 789p 45p 78m 1p";
-char g_custom_river_buf[128] = "";
-int g_custom_void_suit = 2; // 0=万, 1=筒, 2=条
-int g_custom_turn = 8;
-bool g_custom_opp_early_void = false;
-bool g_custom_remove = false;
-std::string g_custom_error;
-int g_audit_filter = 0; // 0=全部, 1=雀理手札, 2=通用进阶
 
 using widgets::small_font;
 using widgets::bold_font;
@@ -124,12 +116,12 @@ TileGrid tile_grid(float cw, bool picker) {
     return {cols, w, w * 1.4f, spacing};
 }
 
-void store_hand(const Hand& hand) {
-    std::snprintf(g_custom_hand_buf, sizeof(g_custom_hand_buf), "%s", hand.to_string_code().c_str());
-    g_custom_error.clear();
+void store_hand(ToolsUiState& ts, const Hand& hand) {
+    std::snprintf(ts.custom_hand_buf, sizeof(ts.custom_hand_buf), "%s", hand.to_string_code().c_str());
+    ts.custom_error.clear();
 }
 
-void render_hand_editor(Hand& preview, bool& parsed, Suit void_suit, float cw) {
+void render_hand_editor(ToolsUiState& ts, Hand& preview, bool& parsed, Suit void_suit, float cw) {
     const auto& p = palette();
     heading("当前手牌预览 · " + std::to_string(preview.total_concealed()) + " 张");
     ImGui::PushFont(small_font());
@@ -142,7 +134,7 @@ void render_hand_editor(Hand& preview, bool& parsed, Suit void_suit, float cw) {
     for (size_t i = 0; i < tiles.size(); ++i) {
         if (i % grid.cols != 0) ImGui::SameLine(0, grid.gap);
         opts.is_void_suit = tile_suit(tiles[i]) == void_suit;
-        if (draw_tile_widget(("cust_prev_" + std::to_string(i)).c_str(), tiles[i], opts) && preview.remove(tiles[i])) store_hand(preview);
+        if (draw_tile_widget(("cust_prev_" + std::to_string(i)).c_str(), tiles[i], opts) && preview.remove(tiles[i])) store_hand(ts, preview);
     }
     ImGui::Spacing();
     wrapped(p.ink_primary, "手牌牌串");
@@ -150,32 +142,32 @@ void render_hand_editor(Hand& preview, bool& parsed, Suit void_suit, float cw) {
     const float input_w = cw - clear_w - ImGui::GetStyle().ItemSpacing.x;
     const bool stacked = input_w < ImGui::GetFontSize() * 6.5f;
     ImGui::SetNextItemWidth(stacked ? cw : input_w);
-    if (ImGui::InputTextWithHint("##hand_input", "如 34567m 78p", g_custom_hand_buf, sizeof(g_custom_hand_buf))) {
-        const auto h = parse_hand(g_custom_hand_buf);
-        parsed = h.has_value() || g_custom_hand_buf[0] == '\0';
+    if (ImGui::InputTextWithHint("##hand_input", "如 34567m 78p", ts.custom_hand_buf, sizeof(ts.custom_hand_buf))) {
+        const auto h = parse_hand(ts.custom_hand_buf);
+        parsed = h.has_value() || ts.custom_hand_buf[0] == '\0';
         preview = h.value_or(Hand{});
-        g_custom_error.clear();
+        ts.custom_error.clear();
     }
     if (!stacked) ImGui::SameLine();
     if (accepted_tap(ImGui::Button("清空###custom_clear", ImVec2(clear_w, action_height())))) {
         preview = Hand{};
-        store_hand(preview);
+        store_hand(ts, preview);
         parsed = true;
     }
     if (!parsed) wrapped(p.sem_danger, "手牌无法解析。请检查花色后缀，同一种牌不能超过四张。");
 }
 
-void render_picker(Hand& preview, bool parsed, float cw) {
+void render_picker(ToolsUiState& ts, Hand& preview, bool parsed, float cw) {
     const auto& ctx = LayoutContext::current();
     const auto& p = palette();
     ImGui::Spacing();
     heading("可视化选牌板");
     const float button_w = std::min((cw - ImGui::GetStyle().ItemSpacing.x) * 0.5f, std::max(button_width("+ 添牌"), 98.0f * ctx.density));
-    if (choice("+ 添牌###custom_add", !g_custom_remove, button_w)) g_custom_remove = false;
+    if (choice("+ 添牌###custom_add", !ts.custom_remove, button_w)) ts.custom_remove = false;
     ImGui::SameLine();
-    if (choice("- 删牌###custom_remove", g_custom_remove, button_w)) g_custom_remove = true;
+    if (choice("- 删牌###custom_remove", ts.custom_remove, button_w)) ts.custom_remove = true;
     ImGui::PushFont(small_font());
-    if (g_custom_remove) wrapped(p.ink_secondary, "点选牌板中已有的牌，每次删一张。");
+    if (ts.custom_remove) wrapped(p.ink_secondary, "点选牌板中已有的牌，每次删一张。");
     else if (preview.total_concealed() >= 14) wrapped(p.ink_secondary, "已满 14 张。点预览删一张后可继续添牌。");
     else wrapped(p.ink_secondary, ctx.pointer == PointerMode::Touch ? "点选牌板添一张，牌下数字为已有张数。" : "点选牌板添一张，也可右键删一张。");
     ImGui::PopFont();
@@ -188,12 +180,12 @@ void render_picker(Hand& preview, bool parsed, float cw) {
             const TileId t = make_tile(static_cast<Suit>(s), r);
             const bool can_remove = preview.counts[t] > 0;
             const bool can_add = parsed && preview.total_concealed() < 14 && preview.counts[t] < 4;
-            opts.dimmed = g_custom_remove ? !can_remove : !can_add;
+            opts.dimmed = ts.custom_remove ? !can_remove : !can_add;
             ImGui::BeginGroup();
             const bool clicked = draw_tile_widget(("cb_pick_" + std::to_string(t)).c_str(), t, opts);
             const bool right = ctx.pointer == PointerMode::Mouse && ImGui::IsItemClicked(ImGuiMouseButton_Right);
-            if ((right || (clicked && g_custom_remove)) && can_remove && preview.remove(t)) store_hand(preview);
-            else if (clicked && !g_custom_remove && can_add && preview.add(t)) store_hand(preview);
+            if ((right || (clicked && ts.custom_remove)) && can_remove && preview.remove(t)) store_hand(ts, preview);
+            else if (clicked && !ts.custom_remove && can_add && preview.add(t)) store_hand(ts, preview);
             if (preview.counts[t] > 0) {
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
                 ImGui::PushFont(small_font());
@@ -207,40 +199,40 @@ void render_picker(Hand& preview, bool parsed, float cw) {
     }
 }
 
-void load_builder_scenario(AppController& app, bool needs_void) {
-    const auto h = parse_hand(g_custom_hand_buf);
+void load_builder_scenario(AppController& app, ToolsUiState& ts, bool needs_void) {
+    const auto h = parse_hand(ts.custom_hand_buf);
     if (!h || h->total_concealed() < 4 || h->total_concealed() > 14) {
-        g_custom_error = "请输入 4 至 14 张有效手牌；建议用 14 张进行完整何切分析。";
+        ts.custom_error = "请输入 4 至 14 张有效手牌；建议用 14 张进行完整何切分析。";
         return;
     }
-    auto riv = parse_tile_list(g_custom_river_buf);
-    if (g_custom_river_buf[0] && riv.empty()) {
-        g_custom_error = "无法解析牌河。请补上花色后缀（如 1m 9p），或清空牌河。";
+    auto riv = parse_tile_list(ts.custom_river_buf);
+    if (ts.custom_river_buf[0] && riv.empty()) {
+        ts.custom_error = "无法解析牌河。请补上花色后缀（如 1m 9p），或清空牌河。";
         return;
     }
     const auto rules = app.active_ruleset();
-    if (!rules) { g_custom_error = "请先选择可用规则。"; return; }
+    if (!rules) { ts.custom_error = "请先选择可用规则。"; return; }
     const auto space = rules->tile_space();
     auto counts = h->counts;
     for (const auto t : h->to_sorted_tiles()) {
-        if (!space.allows(t)) { g_custom_error = "当前规则不使用这门牌，请修改手牌。"; return; }
+        if (!space.allows(t)) { ts.custom_error = "当前规则不使用这门牌，请修改手牌。"; return; }
     }
     for (const auto t : riv) {
-        if (!space.allows(t)) { g_custom_error = "当前规则不使用这门牌，请修改牌河。"; return; }
+        if (!space.allows(t)) { ts.custom_error = "当前规则不使用这门牌，请修改牌河。"; return; }
         if (counts[t] >= 4) {
-            g_custom_error = tile_to_zh(t) + "在手牌与牌河中合计超过四张，请删去多余的牌。";
+            ts.custom_error = tile_to_zh(t) + "在手牌与牌河中合计超过四张，请删去多余的牌。";
             return;
         }
         ++counts[t];
     }
-    g_custom_error.clear();
+    ts.custom_error.clear();
     TableScenario sc;
     sc.id = "custom_" + std::to_string(now_epoch_seconds());
     sc.title = "自由摆牌复盘";
     sc.prompt_hint = "选择你准备打出的牌，或查看引擎的攻守双维度复盘";
-    sc.turn = g_custom_turn;
-    sc.phase = turn_to_phase(g_custom_turn);
-    sc.self_void_suit = needs_void ? static_cast<Suit>(g_custom_void_suit) : Suit::None;
+    sc.turn = ts.custom_turn;
+    sc.phase = turn_to_phase(ts.custom_turn);
+    sc.self_void_suit = needs_void ? static_cast<Suit>(ts.custom_void_suit) : Suit::None;
     sc.self_hand = *h;
     sc.self_hand.drawn_tile = sc.self_hand.to_sorted_tiles().back();
     constexpr std::array names = {"下家", "对家", "上家"};
@@ -250,11 +242,11 @@ void load_builder_scenario(AppController& app, bool needs_void) {
         opp.void_suit = needs_void ? static_cast<Suit>(i) : Suit::None;
     }
     for (size_t i = 0; i < riv.size(); ++i) sc.opponents[i % 3].discards.push_back({riv[i], static_cast<int>(i / 3) + 1});
-    if (g_custom_opp_early_void) sc.opponents[0].void_cleared_turn = 2;
+    if (ts.custom_opp_early_void) sc.opponents[0].void_cleared_turn = 2;
     app.load_custom_scenario(std::move(sc), false);
 }
 
-void render_parameters(AppController& app, bool needs_void, float cw) {
+void render_parameters(AppController& app, ToolsUiState& ts, bool needs_void, float cw) {
     const auto& p = palette();
     ImGui::Spacing();
     ImGui::Separator();
@@ -266,24 +258,24 @@ void render_parameters(AppController& app, bool needs_void, float cw) {
         const int cols = std::clamp(static_cast<int>((cw + ImGui::GetStyle().ItemSpacing.x) / (bw + ImGui::GetStyle().ItemSpacing.x)), 1, 3);
         for (int i = 0; i < 3; ++i) {
             if (i % cols) ImGui::SameLine();
-            if (choice(labels[i], g_custom_void_suit == i, std::min(bw, cw))) g_custom_void_suit = i;
+            if (choice(labels[i], ts.custom_void_suit == i, std::min(bw, cw))) ts.custom_void_suit = i;
         }
     }
     wrapped(p.ink_primary, "当前巡目");
     ImGui::SetNextItemWidth(std::min(cw, 310.0f * LayoutContext::current().density));
-    ImGui::SliderInt("##custom_turn", &g_custom_turn, 1, 16, "第 %d 巡");
+    ImGui::SliderInt("##custom_turn", &ts.custom_turn, 1, 16, "第 %d 巡");
     // Do not mutate bound state on a release rejected as a scroll gesture.
-    bool early = g_custom_opp_early_void;
+    bool early = ts.custom_opp_early_void;
     const char* warning = "模拟对手 2 巡天缺警戒";
     if (ImGui::CalcTextSize(warning).x + action_height() + ImGui::GetStyle().ItemInnerSpacing.x <= cw) {
-        if (accepted_tap(ImGui::Checkbox(warning, &early))) g_custom_opp_early_void = early;
+        if (accepted_tap(ImGui::Checkbox(warning, &early))) ts.custom_opp_early_void = early;
     } else {
         wrapped(p.ink_primary, warning);
-        if (accepted_tap(ImGui::Checkbox("启用警戒###custom_early_void", &early))) g_custom_opp_early_void = early;
+        if (accepted_tap(ImGui::Checkbox("启用警戒###custom_early_void", &early))) ts.custom_opp_early_void = early;
     }
     wrapped(p.ink_primary, "场现牌河（可选）");
     ImGui::SetNextItemWidth(cw);
-    if (ImGui::InputTextWithHint("##river_input", "如 1m 9m 7777p", g_custom_river_buf, sizeof(g_custom_river_buf))) g_custom_error.clear();
+    if (ImGui::InputTextWithHint("##river_input", "如 1m 9m 7777p", ts.custom_river_buf, sizeof(ts.custom_river_buf))) ts.custom_error.clear();
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Button, p.accent_primary);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, p.accent_hover);
@@ -291,13 +283,13 @@ void render_parameters(AppController& app, bool needs_void, float cw) {
     const char* label = "载入牌桌开始复盘";
     const auto& ctx = LayoutContext::current();
     const float w = ctx.compact() ? cw : std::min(cw, std::max(210.0f * ctx.density, button_width(label)));
-    if (accepted_tap(ImGui::Button(label, ImVec2(w, std::max(action_height(), 44.0f * ctx.density))))) load_builder_scenario(app, needs_void);
+    if (accepted_tap(ImGui::Button(label, ImVec2(w, std::max(action_height(), 44.0f * ctx.density))))) load_builder_scenario(app, ts, needs_void);
     ImGui::PopStyleColor(3);
-    if (!g_custom_error.empty()) wrapped(p.sem_danger, g_custom_error);
+    if (!ts.custom_error.empty()) wrapped(p.sem_danger, ts.custom_error);
 }
 
-bool matches_filter(const TableAuditRow& r) {
-    return g_audit_filter == 0 || (g_audit_filter == 1 ? r.layer != KbLayer::GeneralBuiltin : r.layer == KbLayer::GeneralBuiltin);
+bool matches_filter(const ToolsUiState& ts, const TableAuditRow& r) {
+    return ts.audit_filter == 0 || (ts.audit_filter == 1 ? r.layer != KbLayer::GeneralBuiltin : r.layer == KbLayer::GeneralBuiltin);
 }
 
 const char* audit_status(TableAuditStatus status) {
@@ -329,7 +321,7 @@ std::string engine_text(const TableAuditRow& r) {
            "门/" + std::to_string(r.computed_count) + "张 · 优质 " + std::to_string(r.computed_good_kinds) + "门";
 }
 
-void audit_controls(AppController& app, float cw, bool compact) {
+void audit_controls(AppController& app, ToolsUiState& ts, float cw, bool compact) {
     const auto& p = palette();
     constexpr std::array short_labels = {"全部###audit_all", "雀理手札###audit_personal", "通用进阶###audit_builtin"};
     constexpr std::array full_labels = {"全部来源###audit_all", "仅雀理手札###audit_personal", "仅通用进阶知识库###audit_builtin"};
@@ -345,13 +337,13 @@ void audit_controls(AppController& app, float cw, bool compact) {
     for (int i = 0; i < 3; ++i) {
         const float bw = std::min(cw, button_width(labels[i]));
         place(bw);
-        if (choice(labels[i], g_audit_filter == i, bw)) g_audit_filter = i;
+        if (choice(labels[i], ts.audit_filter == i, bw)) ts.audit_filter = i;
     }
     const float verify_w = std::min(cw, button_width("重新验算"));
     place(verify_w);
     if (accepted_tap(ImGui::Button("重新验算", ImVec2(verify_w, action_height())))) app.run_table_audit();
     std::array<int, 4> counts = {};
-    for (const auto& r : app.audit_rows()) if (matches_filter(r)) ++counts[static_cast<size_t>(r.status)];
+    for (const auto& r : app.audit_rows()) if (matches_filter(ts, r)) ++counts[static_cast<size_t>(r.status)];
     if (compact) used = 0.0f;
     for (size_t i = 0; i < counts.size(); ++i) {
         if (i == static_cast<size_t>(TableAuditStatus::Skipped) && !counts[i]) continue;
@@ -433,7 +425,7 @@ void audit_card(const TableAuditRow& r, size_t index, float width) {
     if (open) audit_detail(r, index);
 }
 
-void audit_table(AppController& app, float width) {
+void audit_table(AppController& app, const ToolsUiState& ts, float width) {
     const auto& p = palette();
     const auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY |
                        ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings;
@@ -448,7 +440,7 @@ void audit_table(AppController& app, float width) {
     ImGui::TableSetupColumn("状态与说明", ImGuiTableColumnFlags_WidthStretch, 1.95f);
     ImGui::TableHeadersRow();
     for (const auto& r : app.audit_rows()) {
-        if (!matches_filter(r)) continue;
+        if (!matches_filter(ts, r)) continue;
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); wrapped(r.layer == KbLayer::GeneralBuiltin ? p.kb_general : p.kb_personal, r.source_file);
         ImGui::TableNextColumn(); wrapped(p.ink_primary, r.raw_hand_expr);
@@ -463,39 +455,41 @@ void audit_table(AppController& app, float width) {
 } // namespace
 
 void render_custom_builder_view(AppController& app) {
+    auto& ts = ui_state_for(app).tools;
     draw_scene_header(app, "自由摆牌与实战复盘", "自由摆牌", "custom");
     if (begin_tool_body("##custom_card", 920.0f, 32.0f, 26.0f)) {
         const float cw = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const auto rules = app.active_ruleset();
         const bool needs_void = rules && rules->requires_void_suit();
-        const auto hand = parse_hand(g_custom_hand_buf);
-        bool parsed = hand.has_value() || g_custom_hand_buf[0] == '\0';
+        const auto hand = parse_hand(ts.custom_hand_buf);
+        bool parsed = hand.has_value() || ts.custom_hand_buf[0] == '\0';
         Hand preview = hand.value_or(Hand{});
-        render_hand_editor(preview, parsed, needs_void ? static_cast<Suit>(g_custom_void_suit) : Suit::None, cw);
-        render_picker(preview, parsed, cw);
-        render_parameters(app, needs_void, cw);
+        render_hand_editor(ts, preview, parsed, needs_void ? static_cast<Suit>(ts.custom_void_suit) : Suit::None, cw);
+        render_picker(ts, preview, parsed, cw);
+        render_parameters(app, ts, needs_void, cw);
     }
     end_tool_body();
 }
 
 void render_table_audit_view(AppController& app) {
+    auto& ts = ui_state_for(app).tools;
     const auto& ctx = LayoutContext::current();
     const float scene_w = ImGui::GetContentRegionAvail().x;
     draw_scene_header(app, "笔记牌例精确验算报告（严格只读）", "笔记牌例校验", "audit");
     if (begin_tool_body("##audit_card", 0.0f, 20.0f, 18.0f)) {
         const float cw = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const bool compact = scene_w < 760.0f * ctx.density || cw < 39.0f * ImGui::GetFontSize() || ctx.viewport == ViewportClass::CompactLandscape;
-        audit_controls(app, cw, compact);
+        audit_controls(app, ts, cw, compact);
         if (compact) {
             ImGui::PushFont(small_font());
             wrapped(palette().ink_secondary, "点牌例查看原文与引擎验算。笔记仅供读取。");
             ImGui::PopFont();
             for (size_t i = 0; i < app.audit_rows().size(); ++i) {
                 const auto& r = app.audit_rows()[i];
-                if (matches_filter(r)) audit_card(r, i, cw);
+                if (matches_filter(ts, r)) audit_card(r, i, cw);
             }
         } else {
-            audit_table(app, cw);
+            audit_table(app, ts, cw);
         }
     }
     end_tool_body();

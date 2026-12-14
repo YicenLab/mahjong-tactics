@@ -4,6 +4,7 @@
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/tile_renderer.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 
 #include <algorithm>
@@ -23,10 +24,14 @@ enum class DojoMode : uint8_t {
 };
 
 constexpr char kAllDecksLabel[] = "全部牌组（混合复习）";
-const AppController* g_dojo_owner = nullptr;
-std::string g_selected_deck_id;
-DojoMode g_dojo_mode = DojoMode::Flashcards;
-bool g_card_flipped = false;
+
+DojoMode get_dojo_mode(const DojoUiState& st) {
+    return st.mode == static_cast<uint8_t>(DojoMode::StudyGuide) ? DojoMode::StudyGuide : DojoMode::Flashcards;
+}
+
+void set_dojo_mode(DojoUiState& st, DojoMode m) {
+    st.mode = static_cast<uint8_t>(m);
+}
 
 inline ImFont* safe_font(ImFont* f) { return widgets::font_or_default(f); }
 
@@ -41,32 +46,36 @@ void select_deck(const AppController& app,
                  const std::string& id,
                  std::optional<DojoMode> forced_mode = std::nullopt,
                  const std::string& jump_doc = "") {
-    g_selected_deck_id = id;
-    g_card_flipped = false;
+    auto& dojo = ui_state_for(app).dojo;
+    dojo.bound = true;
+    dojo.selected_deck_id = id;
+    dojo.card_flipped = false;
 
     if (!deck_has_study_guide(id)) {
-        g_dojo_mode = DojoMode::Flashcards;
+        set_dojo_mode(dojo, DojoMode::Flashcards);
         return;
     }
 
     if (forced_mode.has_value()) {
-        g_dojo_mode = *forced_mode;
+        set_dojo_mode(dojo, *forced_mode);
     } else {
         // Smart default: unpracticed knowledge decks open Study Guide first; practiced decks jump straight to SRS.
-        g_dojo_mode = deck_has_any_progress(app, id) ? DojoMode::Flashcards : DojoMode::StudyGuide;
+        set_dojo_mode(dojo, deck_has_any_progress(app, id) ? DojoMode::Flashcards : DojoMode::StudyGuide);
     }
     reset_study_guide_view(app, id, jump_doc);
 }
 
 void bind_dojo(const AppController& app) {
-    if (g_dojo_owner == &app) return;
-    g_dojo_owner = &app;
+    auto& dojo = ui_state_for(app).dojo;
+    if (dojo.bound) return;
+    dojo.bound = true;
     select_deck(app, "", DojoMode::Flashcards);
 }
 
 void draw_compact_deck_picker(AppController& app, const std::vector<StudyDeck>& decks, float width) {
-    const auto selected = std::find_if(decks.begin(), decks.end(), [](const StudyDeck& deck) {
-        return deck.uuid == g_selected_deck_id;
+    auto& dojo = ui_state_for(app).dojo;
+    const auto selected = std::find_if(decks.begin(), decks.end(), [&](const StudyDeck& deck) {
+        return deck.uuid == dojo.selected_deck_id;
     });
     const char* label = selected == decks.end() ? kAllDecksLabel : selected->name.c_str();
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -78,12 +87,12 @@ void draw_compact_deck_picker(AppController& app, const std::vector<StudyDeck>& 
 
     ImGui::SetNextItemWidth(std::max(1.0f, width - spacing - sync_width));
     if (ImGui::BeginCombo("##dojo_deck_picker", label)) {
-        if (accepted_tap(ImGui::Selectable("全部牌组（混合复习）###deck_", g_selected_deck_id.empty(), 0, ImVec2(0, layout.min_tap_target())))) {
+        if (accepted_tap(ImGui::Selectable("全部牌组（混合复习）###deck_", dojo.selected_deck_id.empty(), 0, ImVec2(0, layout.min_tap_target())))) {
             select_deck(app, "", DojoMode::Flashcards);
         }
         for (const auto& deck : decks) {
             const auto option = deck.name + "###deck_" + deck.uuid;
-            if (accepted_tap(ImGui::Selectable(option.c_str(), deck.uuid == g_selected_deck_id, 0, ImVec2(0, layout.min_tap_target())))) {
+            if (accepted_tap(ImGui::Selectable(option.c_str(), deck.uuid == dojo.selected_deck_id, 0, ImVec2(0, layout.min_tap_target())))) {
                 select_deck(app, deck.uuid);
             }
         }
@@ -128,7 +137,7 @@ void draw_deck_rail(AppController& app, const std::vector<StudyDeck>& decks, flo
         if (accepted_tap(ImGui::InvisibleButton(("##deck_" + id).c_str(), ImVec2(iw, ih), ImGuiButtonFlags_EnableNav))) {
             select_deck(app, id);
         }
-        const bool selected = g_selected_deck_id == id;
+        const bool selected = ui_state_for(app).dojo.selected_deck_id == id;
         const bool hovered = ImGui::IsItemHovered();
         if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -186,13 +195,14 @@ void draw_deck_rail(AppController& app, const std::vector<StudyDeck>& decks, flo
 }
 
 void draw_mode_segmented_bar(AppController& app, float avail_w, float scale) {
+    auto& dojo = ui_state_for(app).dojo;
     const auto& pal = palette();
     ImFont* sf = safe_font(fonts().small);
     ImFont* bf = safe_font(fonts().bold);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    const size_t n_lessons = deck_lesson_count(app, g_selected_deck_id);
-    const auto st = app.deck_repo().compute_stats(g_selected_deck_id);
+    const size_t n_lessons = deck_lesson_count(app, dojo.selected_deck_id);
+    const auto st = app.deck_repo().compute_stats(dojo.selected_deck_id);
     char guide_lbl[64];
     char srs_lbl[64];
     std::snprintf(guide_lbl, sizeof(guide_lbl), "讲义阅读 (%zu 篇)###mode_guide", n_lessons);
@@ -245,13 +255,13 @@ void draw_mode_segmented_bar(AppController& app, float avail_w, float scale) {
     const std::string guide_vis_str(guide_full.substr(0, guide_full.find("###")));
     const std::string srs_vis_str(srs_full.substr(0, srs_full.find("###")));
 
-    if (draw_seg(guide_lbl, guide_vis_str.c_str(), "讲义阅读", g_dojo_mode == DojoMode::StudyGuide, 0.0f)) {
-        g_dojo_mode = DojoMode::StudyGuide;
-        reset_study_guide_view(app, g_selected_deck_id);
+    if (draw_seg(guide_lbl, guide_vis_str.c_str(), "讲义阅读", get_dojo_mode(dojo) == DojoMode::StudyGuide, 0.0f)) {
+        set_dojo_mode(dojo, DojoMode::StudyGuide);
+        reset_study_guide_view(app, dojo.selected_deck_id);
     }
-    if (draw_seg(srs_lbl, srs_vis_str.c_str(), "闪卡复习", g_dojo_mode == DojoMode::Flashcards, seg_w)) {
-        g_dojo_mode = DojoMode::Flashcards;
-        g_card_flipped = false;
+    if (draw_seg(srs_lbl, srs_vis_str.c_str(), "闪卡复习", get_dojo_mode(dojo) == DojoMode::Flashcards, seg_w)) {
+        set_dojo_mode(dojo, DojoMode::Flashcards);
+        dojo.card_flipped = false;
     }
 
     ImGui::SetCursorPos(ImVec2(pad_x, 14.0f + seg_h + 12.0f));
@@ -259,6 +269,7 @@ void draw_mode_segmented_bar(AppController& app, float avail_w, float scale) {
 }
 
 void render_flashcards_pane(AppController& app, float card_w, float scale) {
+    auto& dojo = ui_state_for(app).dojo;
     const auto& pal = palette();
     const float pad_x = std::min(28.0f, card_w * 0.06f);
 
@@ -267,7 +278,7 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
                           ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
         const float cw = std::max(1.0f, std::floor(ImGui::GetContentRegionAvail().x) - 1.0f);
         const float ch = ImGui::GetContentRegionAvail().y;
-        auto due = app.deck_repo().due_cards(g_selected_deck_id);
+        auto due = app.deck_repo().due_cards(dojo.selected_deck_id);
 
         if (due.empty()) {
             const float cx = cw * 0.5f;
@@ -291,7 +302,7 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
             ImGui::TextColored(pal.ink_secondary, "%s", done_s);
             ImGui::PopTextWrapPos();
 
-            if (deck_has_study_guide(g_selected_deck_id)) {
+            if (deck_has_study_guide(dojo.selected_deck_id)) {
                 const float bw = std::min(cw, 210.0f * scale);
                 const float bh = std::max(42.0f, LayoutContext::current().min_tap_target());
                 ImGui::SetCursorPos(ImVec2(pad_x + std::max(0.0f, cx - bw * 0.5f),
@@ -302,8 +313,8 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.card_active);
                 ImGui::PushStyleColor(ImGuiCol_Text, pal.ink_primary);
                 if (accepted_tap(ImGui::Button("阅读本组讲义 →###empty_open_guide", ImVec2(bw, bh)))) {
-                    g_dojo_mode = DojoMode::StudyGuide;
-                    reset_study_guide_view(app, g_selected_deck_id);
+                    set_dojo_mode(dojo, DojoMode::StudyGuide);
+                    reset_study_guide_view(app, dojo.selected_deck_id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 ImGui::PopStyleColor(4);
@@ -406,17 +417,17 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
 
             // Keyboard shortcuts when in dojo
             if (!app.settings_open && !app.pause_menu_open && !app.ruleset_picker_open) {
-                if (!g_card_flipped && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-                    g_card_flipped = true;
-                } else if (g_card_flipped) {
-                    if (ImGui::IsKeyPressed(ImGuiKey_1, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Again); g_card_flipped = false; }
-                    else if (ImGui::IsKeyPressed(ImGuiKey_2, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Hard); g_card_flipped = false; }
-                    else if (ImGui::IsKeyPressed(ImGuiKey_3, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Good); g_card_flipped = false; }
-                    else if (ImGui::IsKeyPressed(ImGuiKey_4, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Easy); g_card_flipped = false; }
+                if (!dojo.card_flipped && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+                    dojo.card_flipped = true;
+                } else if (dojo.card_flipped) {
+                    if (ImGui::IsKeyPressed(ImGuiKey_1, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Again); dojo.card_flipped = false; }
+                    else if (ImGui::IsKeyPressed(ImGuiKey_2, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Hard); dojo.card_flipped = false; }
+                    else if (ImGui::IsKeyPressed(ImGuiKey_3, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Good); dojo.card_flipped = false; }
+                    else if (ImGui::IsKeyPressed(ImGuiKey_4, false)) { app.grade_memory_card(card.uuid, ReviewGrade::Easy); dojo.card_flipped = false; }
                 }
             }
 
-            if (!g_card_flipped) {
+            if (!dojo.card_flipped) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10.0f);
                 ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
@@ -425,7 +436,7 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
                 const auto& layout = LayoutContext::current();
                 const char* label = layout.show_shortcuts() ? "显示答案 (Space)" : "显示答案";
                 if (accepted_tap(ImGui::Button(label, ImVec2(std::min(fc_w, 220.0f * scale), std::max(44.0f, layout.min_tap_target()))))) {
-                    g_card_flipped = true;
+                    dojo.card_flipped = true;
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 ImGui::PopStyleColor(4);
@@ -484,7 +495,7 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
                     ImGui::PushStyleColor(ImGuiCol_Text, btns[i].col);
                     if (accepted_tap(ImGui::Button(lbl.c_str(), ImVec2(gbw, std::max(44.0f, layout.min_tap_target()))))) {
                         app.grade_memory_card(card.uuid, btns[i].g);
-                        g_card_flipped = false;
+                        dojo.card_flipped = false;
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                     ImGui::PopStyleColor(4);
@@ -502,13 +513,11 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
 } // namespace
 
 void open_memory_dojo_view(AppController& app) {
-    g_dojo_owner = &app;
     select_deck(app, "", DojoMode::Flashcards);
     app.set_scene(AppScene::MemoryDojo);
 }
 
 void open_beginner_course_view(AppController& app) {
-    g_dojo_owner = &app;
     select_deck(app, "deck_builtin_beginner", DojoMode::StudyGuide);
     app.set_scene(AppScene::MemoryDojo);
 }
@@ -540,8 +549,9 @@ void render_memory_dojo_view(AppController& app) {
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         if (accepted_tap(ImGui::InvisibleButton("##dojo_back", ImVec2(back_width, back_height)))) {
-            g_card_flipped = false;
-            reset_study_guide_view(app, g_selected_deck_id);
+            auto& dojo = ui_state_for(app).dojo;
+            dojo.card_flipped = false;
+            reset_study_guide_view(app, dojo.selected_deck_id);
             app.set_scene(AppScene::HomeLobby);
         }
         const bool hov = ImGui::IsItemHovered();
@@ -616,15 +626,16 @@ void render_memory_dojo_view(AppController& app) {
     if (ImGui::BeginChild("##dojo_card", ImVec2(card_w, card_h),
                           ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        const bool has_guide = deck_has_study_guide(g_selected_deck_id);
+        auto& dojo = ui_state_for(app).dojo;
+        const bool has_guide = deck_has_study_guide(dojo.selected_deck_id);
         if (has_guide) {
             draw_mode_segmented_bar(app, card_w, s);
         }
 
-        if (has_guide && g_dojo_mode == DojoMode::StudyGuide) {
-            render_study_guide_content(app, g_selected_deck_id, [&]() {
-                g_dojo_mode = DojoMode::Flashcards;
-                g_card_flipped = false;
+        if (has_guide && get_dojo_mode(dojo) == DojoMode::StudyGuide) {
+            render_study_guide_content(app, dojo.selected_deck_id, [&]() {
+                set_dojo_mode(dojo, DojoMode::Flashcards);
+                dojo.card_flipped = false;
             });
         } else {
             render_flashcards_pane(app, card_w, s);

@@ -4,6 +4,7 @@
 #include "ui/layout_context.hpp"
 #include "ui/memory_dojo_view.hpp"
 #include "ui/theme.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 
 #include <algorithm>
@@ -17,9 +18,6 @@
 
 namespace mt::ui {
 namespace {
-bool g_drill_drawer_open = false;
-int g_selected_phase = 0; // 0=不限, 1=序盘, 2=中盘, 3=尾盘
-bool g_force_threat = false;
 
 using widgets::font_or_default;
 ImU32 color(ImVec4 c) { return ImGui::ColorConvertFloat4ToU32(c); }
@@ -275,10 +273,11 @@ std::array<LobbyCard, 4> menu_cards(const AppController& app, const std::vector<
         if (!topics.empty()) topics += " · ";
         topics += name;
     }
+    const bool drawer_open = ui_state_for(app).lobby.drill_drawer_open;
     return {{
         {"##card_puzzles", "题库闯关", "精选拆搭题库 · 14张自由出牌精算", passed, pal.sem_optimal},
         {"##card_drills", "专项训练", topics.empty() ? "牌效与实战专项训练" : topics,
-         g_drill_drawer_open ? "已展开" : "", pal.accent_primary, g_drill_drawer_open},
+         drawer_open ? "已展开" : "", pal.accent_primary, drawer_open},
         {"##card_memory", "记忆牌组", "讲义精读与闪卡间隔复习",
          deck.due_cards > 0 ? std::to_string(deck.due_cards) + " 待复习" : "", pal.kb_personal},
         {"##card_custom", "自由摆牌", "录入实战手牌与局势复盘", "", pal.kb_general}
@@ -341,24 +340,25 @@ float draw_drill_picker(AppController& app, const std::string& name, const std::
         ImGui::PushTextWrapPos(pad + inner);
         ImGui::TextColored(pal.felt_text_muted, "%s", heading.c_str());
         ImGui::PopTextWrapPos();
+        auto& lobby = ui_state_for(app).lobby;
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
         for (int i = 0; i < 4; ++i) {
             ImGui::SetCursorPos(slots[i]);
-            const bool sel = g_selected_phase == i;
+            const bool sel = lobby.selected_phase == i;
             ImGui::PushStyleColor(ImGuiCol_Button, sel ? pal.accent_primary : pal.felt_card_bg);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, sel ? pal.accent_hover : pal.felt_card_hover);
             ImGui::PushStyleColor(ImGuiCol_Text, sel ? pal.accent_ink : pal.felt_text_muted);
-            if (accepted_tap(ImGui::Button(phases[i], ImVec2(widths[i], h)))) g_selected_phase = i;
+            if (accepted_tap(ImGui::Button(phases[i], ImVec2(widths[i], h)))) lobby.selected_phase = i;
             ImGui::PopStyleColor(3);
         }
         ImGui::SetCursorPos(slots[4]);
         ImGui::PushStyleColor(ImGuiCol_Text, pal.felt_text_muted);
-        bool next = g_force_threat;
-        if (accepted_tap(ImGui::Checkbox(phases[4], &next))) g_force_threat = next;
+        bool next = lobby.force_threat;
+        if (accepted_tap(ImGui::Checkbox(phases[4], &next))) lobby.force_threat = next;
         ImGui::PopStyleColor();
         ImGui::PopStyleVar();
         const int chosen = grid.draw(cards, pad, cards_y);
-        if (chosen >= 0) app.start_drill(drills[chosen].mode, static_cast<PhaseFilter>(g_selected_phase), g_force_threat);
+        if (chosen >= 0) app.start_drill(drills[chosen].mode, static_cast<PhaseFilter>(lobby.selected_phase), lobby.force_threat);
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -592,7 +592,8 @@ void render_lobby_view(AppController& app) {
         const float s = std::clamp(ui_scale(), 0.9f, 2.20f);
         const auto name = app.active_ruleset() ? app.active_ruleset()->short_name() : std::string("四川麻将");
         const float top_h = draw_top_actions(app, name, w, margin, (ctx.compact() ? 14.0f : 28.0f) * ctx.density);
-        const float hero_y = std::max(top_h + 12.0f * ctx.density, avail.y * (g_drill_drawer_open ? 0.05f : 0.12f));
+        auto& lobby = ui_state_for(app).lobby;
+        const float hero_y = std::max(top_h + 12.0f * ctx.density, avail.y * (lobby.drill_drawer_open ? 0.05f : 0.12f));
         float y = draw_hero(app, w * 0.5f, room, hero_y, s) + 18.0f * ctx.density;
         const auto drills = app.active_ruleset() ? app.active_ruleset()->supported_drills() : std::vector<DrillDescriptor>{};
         const auto cards = menu_cards(app, drills);
@@ -605,7 +606,7 @@ void render_lobby_view(AppController& app) {
         auto open_card = [&](int chosen) {
             switch (chosen) {
                 case 0: app.set_scene(AppScene::PuzzleBank); break;
-                case 1: g_drill_drawer_open = !g_drill_drawer_open; break;
+                case 1: lobby.drill_drawer_open = !lobby.drill_drawer_open; break;
                 case 2: open_memory_dojo_view(app); break;
                 case 3: app.set_scene(AppScene::CustomBuilder); break;
                 default: break;
@@ -619,12 +620,12 @@ void render_lobby_view(AppController& app) {
                 ImGui::SetCursorPos(ImVec2(gx, y));
                 if (draw_card(cards[i], grid.metrics[i], grid.card_w, grid.rows[i])) open_card(static_cast<int>(i));
                 y += grid.rows[i];
-                if (i == 1 && g_drill_drawer_open) y = draw_drill_picker(app, name, drills, gx, y + grid.gap_y, gw, s);
+                if (i == 1 && lobby.drill_drawer_open) y = draw_drill_picker(app, name, drills, gx, y + grid.gap_y, gw, s);
             }
         } else {
             open_card(grid.draw(cards, gx, y));
             y += grid.height;
-            if (g_drill_drawer_open) y = draw_drill_picker(app, name, drills, gx, y + 16.0f, gw, s);
+            if (lobby.drill_drawer_open) y = draw_drill_picker(app, name, drills, gx, y + 16.0f, gw, s);
         }
         draw_footer(app, name, w, y, avail.y, margin, narrow, s);
     }

@@ -1,6 +1,7 @@
 #include "ui/table_view.hpp"
 #include "ui/coach_drawer.hpp"
 #include "ui/layout_context.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 #include "ui/theme.hpp"
 #include "ui/tile_renderer.hpp"
@@ -25,29 +26,9 @@ bool choose(const char* label, float w, float h, bool primary = false, bool sele
 }
 
 constexpr int kSelfRiver = 3;
-enum class ReviewLayout { Split, BottomSheet, SideOverlay, FullPage }; // Presentation, not round state.
 enum class AfterFrame { None, Previous, Next };
-struct TableState {
-    const AppController* owner = nullptr;
-    ImGuiContext* context = nullptr;
-    uint64_t round = 0;
-    float desktop_fraction = 0.0f;
-    bool review_closed = false;
-    bool sheet_expanded = false;
-    bool sheet_grabbed = false;
-    bool backdrop_pressed = false;
-    bool over_stage_content = false;
-    bool return_to_top = false;
-    bool drawer_present = false;
-    bool restore_scroll = false;
-    ReviewLayout last_drawer_layout = ReviewLayout::Split;
-    float review_scroll = 0.0f;
-    float reader_width = 0.0f;
-    int river = -1;
-};
-TableState state;
 
-void hide_review() {
+void hide_review(TableUiState& state) {
     state.review_closed = true;
     state.sheet_grabbed = false;
     state.backdrop_pressed = false;
@@ -55,23 +36,23 @@ void hide_review() {
 }
 
 // Text and read-only tiles are not buttons, but neither are they empty table space.
-void mark_stage_content(float top_outset = 0.0f) {
+void mark_stage_content(TableUiState& state, float top_outset = 0.0f) {
     auto lo = ImGui::GetItemRectMin();
     lo.y -= top_outset;
     state.over_stage_content |= ImGui::IsMouseHoveringRect(lo, ImGui::GetItemRectMax());
 }
 
-void center_line(const std::string& text, float width, const ImVec4& color) {
+void center_line(TableUiState& state, const std::string& text, float width, const ImVec4& color) {
     const auto sz = ImGui::CalcTextSize(text.c_str(), nullptr, false, width);
     const float x = ImGui::GetCursorPosX();
     ImGui::SetCursorPosX(x + std::max(0.0f, (width - sz.x) * 0.5f));
     ImGui::PushTextWrapPos(x + width);
     ImGui::TextColored(color, "%s", text.c_str());
-    mark_stage_content();
+    mark_stage_content(state);
     ImGui::PopTextWrapPos();
 }
 
-float table_header(AppController& app, float width, float pad, bool show_title, bool offer_review, bool inline_title_only = false) {
+float table_header(AppController& app, TableUiState& state, float width, float pad, bool show_title, bool offer_review, bool inline_title_only = false) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     const float d = ctx.density;
@@ -136,7 +117,7 @@ float table_header(AppController& app, float width, float pad, bool show_title, 
             ImGui::PushFont(sf);
             ImGui::PushTextWrapPos(width - pad);
             ImGui::TextColored(p.felt_text_muted, "%s", title.c_str());
-            mark_stage_content();
+            mark_stage_content(state);
             ImGui::PopTextWrapPos();
             ImGui::PopFont();
             bottom = std::max(bottom, item_end_local().y);
@@ -215,7 +196,7 @@ void opponent_panel(const char* id, const std::string& name, Suit missing, const
     ImGui::PopStyleColor();
 }
 
-void river_dialog(const TableScenario& sc, bool requested) {
+void river_dialog(const TableScenario& sc, const TableUiState& state, bool requested) {
     const auto& c = LayoutContext::current();
     const auto& p = palette();
     const auto origin = c.safe_origin(), room = c.safe_size();
@@ -270,7 +251,7 @@ void river_dialog(const TableScenario& sc, bool requested) {
     ImGui::EndPopup();
 }
 
-void compass(const TableScenario& sc, float width, bool roomy) {
+void compass(TableUiState& state, const TableScenario& sc, float width, bool roomy) {
     const auto& p = palette();
     const float d = LayoutContext::current().density;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
@@ -287,13 +268,13 @@ void compass(const TableScenario& sc, float width, bool roomy) {
     const std::string warning = wall <= 4 ? "海底预警" : wall <= 16 ? "查大叫窗口" : "";
     ImGui::PushFont(roomy ? bold_font() : small_font());
     if (roomy) {
-        center_line(turn, ImGui::GetContentRegionAvail().x, p.accent_primary);
-        center_line(wall_text, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.felt_text_muted);
-        if (missing) center_line(suit, ImGui::GetContentRegionAvail().x, cleared ? p.sem_optimal : p.sem_danger);
-        if (!warning.empty()) center_line(warning, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.sem_flaw);
-        else if (sc.self_has_void_advantage) center_line("拥有缺门速度优势", ImGui::GetContentRegionAvail().x, p.accent_primary);
+        center_line(state, turn, ImGui::GetContentRegionAvail().x, p.accent_primary);
+        center_line(state, wall_text, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.felt_text_muted);
+        if (missing) center_line(state, suit, ImGui::GetContentRegionAvail().x, cleared ? p.sem_optimal : p.sem_danger);
+        if (!warning.empty()) center_line(state, warning, ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.sem_flaw);
+        else if (sc.self_has_void_advantage) center_line(state, "拥有缺门速度优势", ImGui::GetContentRegionAvail().x, p.accent_primary);
     } else {
-        center_line(turn + " · " + wall_text + (suit.empty() ? "" : " · " + suit) + (warning.empty() ? "" : " · " + warning),
+        center_line(state, turn + " · " + wall_text + (suit.empty() ? "" : " · " + suit) + (warning.empty() ? "" : " · " + warning),
                     ImGui::GetContentRegionAvail().x, wall <= 4 ? p.sem_danger : p.felt_text_main);
     }
     ImGui::PopFont();
@@ -301,7 +282,7 @@ void compass(const TableScenario& sc, float width, bool roomy) {
     ImGui::PopStyleColor();
 }
 
-float situation(const TableScenario& sc, float width, float y, float pad, bool classic, bool reduced, int& river) {
+float situation(TableUiState& state, const TableScenario& sc, float width, float y, float pad, bool classic, bool reduced, int& river) {
     const auto& ctx = LayoutContext::current();
     const float gap = 6.0f * ctx.density;
     const float content = std::max(1.0f, width - 2.0f * pad);
@@ -320,7 +301,7 @@ float situation(const TableScenario& sc, float width, float y, float pad, bool c
         const float bottom_left = panel(2, "##opp_left", pad, y, side, 4);
         const float bottom_right = panel(0, "##opp_right", width - pad - side, y, side, 4);
         ImGui::SetCursorPos({(width - center) * 0.5f, y});
-        compass(sc, center, true);
+        compass(state, sc, center, true);
         y = std::max({item_end_local().y, bottom_left, bottom_right}) + gap;
     } else {
         if (!reduced) {
@@ -332,7 +313,7 @@ float situation(const TableScenario& sc, float width, float y, float pad, bool c
             y = std::max({left, across, right}) + gap;
         }
         ImGui::SetCursorPos({pad, y});
-        compass(sc, content, false);
+        compass(state, sc, content, false);
         y = item_end_local().y + gap;
     }
     const float panel_fill = (classic ? 2.0f : 1.0f) * gap;
@@ -432,7 +413,7 @@ HandRows hand_rows(float room, bool drawn, bool annotated, bool compact_readonly
 }
 
 template<class Fn>
-void paint_hand(const std::vector<TileId>& tiles, const HandRows& rows, float width, float y, TileId drawn, Fn draw) {
+void paint_hand(TableUiState& state, const std::vector<TileId>& tiles, const HandRows& rows, float width, float y, TileId drawn, Fn draw) {
     const bool has_drawn = is_valid_tile(drawn);
     const int n = static_cast<int>(tiles.size()) + (has_drawn ? 1 : 0);
     for (int first = 0; first < n; first += rows.cols) {
@@ -447,7 +428,7 @@ void paint_hand(const std::vector<TileId>& tiles, const HandRows& rows, float wi
             tile.width = rows.w;
             tile.height = rows.h;
             draw(is_drawn ? drawn : tiles[i], i, is_drawn, tile);
-            mark_stage_content(rows.row_gap); // Include the badge and the lifted tile face.
+            mark_stage_content(state, rows.row_gap); // Include the badge and the lifted tile face.
         }
         y += rows.h + rows.row_gap;
     }
@@ -494,7 +475,7 @@ UkeireTrayMetrics measure_ukeire_tray(float width, float pad, bool text_only, bo
     return {tray_w, pad_x, pad_y, tw, gap, sub_h, est_h, show};
 }
 
-void ukeire_preview(const DiscardCandidate& candidate, float width, float pad, bool text_only, bool compact_tray) {
+void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, float width, float pad, bool text_only, bool compact_tray) {
     const auto& p = palette();
     const float d = LayoutContext::current().density;
     const auto m = measure_ukeire_tray(width, pad, text_only, compact_tray, static_cast<int>(candidate.ukeire.tiles.size()));
@@ -508,7 +489,7 @@ void ukeire_preview(const DiscardCandidate& candidate, float width, float pad, b
     const float inner_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
     const std::string label = "切 " + tile_to_zh(candidate.tile) + " · 进张 " + std::to_string(candidate.ukeire.ukeire_kinds) +
                               " 门 / " + std::to_string(candidate.ukeire.remaining_count) + " 张";
-    center_line(label, inner_w, p.accent_primary);
+    center_line(state, label, inner_w, p.accent_primary);
     ImGui::PopFont();
     if (m.show > 0) {
         const float row_w = m.show * m.tw + (m.show - 1) * m.gap;
@@ -522,13 +503,13 @@ void ukeire_preview(const DiscardCandidate& candidate, float width, float pad, b
             tile.badge = wait.is_good_shape ? TileBadge::GoodShape : TileBadge::None;
             tile.sub_label = "x" + std::to_string(wait.remaining);
             draw_tile_widget(("uk_prev_" + std::to_string(i)).c_str(), wait.tile, tile);
-            mark_stage_content();
+            mark_stage_content(state);
         }
         ImGui::Dummy({0.0f, m.sub_h});
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
-    mark_stage_content(2.0f * d);
+    mark_stage_content(state, 2.0f * d);
 }
 
 float landscape_review_width(ImVec2 total, float density) {
@@ -570,7 +551,7 @@ void table_review_actions(AppController& app, float width, float pad, float y, A
     ImGui::PopFont();
 }
 
-void discard_hand(AppController& app, std::vector<TileId> tiles, float width, float height, float y, float pad,
+void discard_hand(AppController& app, TableUiState& state, std::vector<TileId> tiles, float width, float height, float y, float pad,
                   bool reduced, bool desktop_buttons, AfterFrame& action) {
     const auto& sc = app.current_scenario();
     const auto& p = palette();
@@ -602,7 +583,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
             return m.type == MeldType::AnGang || m.type == MeldType::MingGang;
         });
         const bool endgame = kong && sc.visible_pool.wall_remaining <= 16;
-        center_line("我方副露：" + meld_summary(sc.self_hand.melds) + (endgame ? "（无叫须退税）" : ""),
+        center_line(state, "我方副露：" + meld_summary(sc.self_hand.melds) + (endgame ? "（无叫须退税）" : ""),
                     width - 2.0f * pad, p.accent_primary);
         ImGui::PopFont();
         return item_end_local().y + 6.0f * d;
@@ -612,7 +593,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
     if (sc.pure_hand_mode && !reduced) {
         if (preview_cand) {
             ImGui::SetCursorPos({pad, y + (revealed ? 16.0f * d : 0.0f)});
-            ukeire_preview(*preview_cand, width, pad, c.low_height(), false);
+            ukeire_preview(state, *preview_cand, width, pad, c.low_height(), false);
             y = item_end_local().y;
         }
         y = draw_melds_line(y);
@@ -621,7 +602,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
                                                                    : std::string("点一张手牌选中，再点一次打出");
             ImGui::SetCursorPos({pad, y + 6.0f * d});
             ImGui::PushFont(small_font());
-            center_line(tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
+            center_line(state, tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
             ImGui::PopFont();
             y = item_end_local().y;
         }
@@ -636,7 +617,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
             const float group_h = tray_m.est_h + badge_gap + hand_h;
             const float group_top = y + std::max(4.0f * d, (height - y - group_h) * 0.42f);
             ImGui::SetCursorPos({pad, group_top});
-            ukeire_preview(*preview_cand, width, pad, text_only, true);
+            ukeire_preview(state, *preview_cand, width, pad, text_only, true);
             y = std::max(item_end_local().y + badge_gap, group_top + tray_m.est_h + badge_gap);
         } else {
             y = std::max(y + 16.0f * d, y + (height - y - hand_h) * 0.5f);
@@ -650,7 +631,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
             const auto tray_m = measure_ukeire_tray(width, pad, text_only, false, static_cast<int>(preview_cand->ukeire.tiles.size()));
             const float tray_y = std::max(y + 4.0f * d, hand_y - tray_m.est_h - badge_gap);
             ImGui::SetCursorPos({pad, tray_y});
-            ukeire_preview(*preview_cand, width, pad, text_only, false);
+            ukeire_preview(state, *preview_cand, width, pad, text_only, false);
             hand_y = std::max(hand_y, item_end_local().y + badge_gap);
         }
         if (!revealed && confirm && c.pointer == PointerMode::Touch) {
@@ -658,14 +639,14 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
                                                                    : std::string("点一张手牌选中，再点一次打出");
             ImGui::SetCursorPos({pad, std::max(y, hand_y - 36.0f * d)});
             ImGui::PushFont(small_font());
-            center_line(tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
+            center_line(state, tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
             ImGui::PopFont();
             hand_y = std::max(hand_y, item_end_local().y + 7.0f * d);
         }
         y = hand_y;
     }
 
-    paint_hand(tiles, rows, width, y, drawn, [&](TileId id, int index, bool drawn_tile, TileVisualOptions op) {
+    paint_hand(state, tiles, rows, width, y, drawn, [&](TileId id, int index, bool drawn_tile, TileVisualOptions op) {
         op.interactive = !app.has_revealed();
         op.is_void_suit = sc.self_void_suit != Suit::None && tile_suit(id) == sc.self_void_suit;
         if (!revealed) {
@@ -701,7 +682,7 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
     }
 }
 
-void group_hand(AppController& app, const std::vector<TileId>& hand, float width, float y, float pad, bool swapping) {
+void group_hand(AppController& app, TableUiState& state, const std::vector<TileId>& hand, float width, float y, float pad, bool swapping) {
     const auto& c = LayoutContext::current();
     const auto& p = palette();
     const auto& sc = app.current_scenario();
@@ -743,12 +724,12 @@ void group_hand(AppController& app, const std::vector<TileId>& hand, float width
             ImGui::PushFont(small_font());
             wrapped(p.felt_text_muted, suit_to_zh(suit) + " · " + std::to_string(sc.self_hand.count_suit(suit)) + " 张");
             ImGui::PopFont();
-            paint_hand(group, rows, width, ImGui::GetCursorPosY() + 4.0f * c.density, kInvalidTile,
+            paint_hand(state, group, rows, width, ImGui::GetCursorPosY() + 4.0f * c.density, kInvalidTile,
                        [&](TileId t, int index, bool drawn, TileVisualOptions v) { tile(t, first + index, drawn, v); });
             y = ImGui::GetCursorPosY() + 6.0f * c.density;
         }
     } else {
-        paint_hand(hand, rows, width, y, kInvalidTile, tile);
+        paint_hand(state, hand, rows, width, y, kInvalidTile, tile);
     }
 }
 
@@ -772,14 +753,14 @@ void dingque_actions(AppController& app, float width, float pad) {
     ImGui::PopFont();
 }
 
-void swap_actions(AppController& app, const std::vector<TileId>& hand, float width, float pad) {
+void swap_actions(AppController& app, TableUiState& state, const std::vector<TileId>& hand, float width, float pad) {
     if (app.has_revealed()) return;
     const auto& p = palette();
     const auto& c = LayoutContext::current();
     std::vector<TileId> chosen;
     for (const int i : app.swap_selected_indices) if (i >= 0 && static_cast<size_t>(i) < hand.size()) chosen.push_back(hand[i]);
     ImGui::SetCursorPosX(pad);
-    center_line("已选 " + std::to_string(chosen.size()) + " / 3 张" +
+    center_line(state, "已选 " + std::to_string(chosen.size()) + " / 3 张" +
                 (chosen.empty() ? "" : " · " + tiles_to_compact_zh(chosen)), width - 2.0f * pad, p.felt_text_muted);
     const bool ready = chosen.size() == 3;
     const char* label = c.show_shortcuts() ? "确认换出这 3 张 (Enter)" : "确认换出这 3 张";
@@ -886,7 +867,7 @@ void meld_actions(AppController& app, float width, float pad) {
     ImGui::PopFont();
 }
 
-void render_stage(AppController& app, float width, float height, bool classic, bool reduced,
+void render_stage(AppController& app, TableUiState& state, float width, float height, bool classic, bool reduced,
                   bool desktop_buttons, AfterFrame& action, int& river) {
     const auto& sc = app.current_scenario();
     const auto& p = palette();
@@ -898,10 +879,10 @@ void render_stage(AppController& app, float width, float height, bool classic, b
     if (height < 70.0f * d && reduced) return; // Expanded reader can leave only a backdrop strip.
     const bool focused = sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::TenpaiSpeed;
     const bool meld = sc.mode == DrillMode::PengGangDecision;
-    float y = table_header(app, available, pad, true,
+    float y = table_header(app, state, available, pad, true,
                            app.has_revealed() && state.review_closed, reduced);
     const auto hand = sc.self_hand.to_sorted_tiles();
-    if (!sc.pure_hand_mode && !focused) y = situation(sc, available, y, pad, classic, reduced, river);
+    if (!sc.pure_hand_mode && !focused) y = situation(state, sc, available, y, pad, classic, reduced, river);
     else if (sc.pure_hand_mode) {
         if (!reduced) {
             const float room = available - 2.0f * pad;
@@ -928,19 +909,19 @@ void render_stage(AppController& app, float width, float height, bool classic, b
     } else if (!reduced) {
         ImGui::SetCursorPos({pad, y});
         ImGui::PushFont(small_font());
-        center_line(sc.prompt_hint, available - 2.0f * pad, p.felt_text_muted);
+        center_line(state, sc.prompt_hint, available - 2.0f * pad, p.felt_text_muted);
         ImGui::PopFont();
         y = ImGui::GetCursorPosY() + 6.0f * d;
     }
     if (!focused && !meld) {
-        discard_hand(app, hand, available, height, y, pad, reduced, desktop_buttons, action);
+        discard_hand(app, state, hand, available, height, y, pad, reduced, desktop_buttons, action);
         return;
     }
     if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree) {
         if (classic && !app.has_revealed()) y = std::max(y, height * 0.30f);
-        group_hand(app, hand, available, y + 10.0f * d, pad, sc.mode == DrillMode::SwapThree);
+        group_hand(app, state, hand, available, y + 10.0f * d, pad, sc.mode == DrillMode::SwapThree);
         ImGui::Spacing();
-        if (sc.mode == DrillMode::SwapThree) swap_actions(app, hand, available, pad);
+        if (sc.mode == DrillMode::SwapThree) swap_actions(app, state, hand, available, pad);
         else dingque_actions(app, available, pad);
     } else {
         if (meld && (!reduced || !app.has_revealed())) {
@@ -949,7 +930,7 @@ void render_stage(AppController& app, float width, float height, bool classic, b
         }
         const auto rows = hand_rows(available - 2.0f * pad, false, false);
         if (classic && meld) y = std::max(y, height - rows.height(hand.size()) - 88.0f * d);
-        paint_hand(hand, rows, available, y + 4.0f * d, kInvalidTile, [&](TileId t, int i, bool, TileVisualOptions tile) {
+        paint_hand(state, hand, rows, available, y + 4.0f * d, kInvalidTile, [&](TileId t, int i, bool, TileVisualOptions tile) {
             tile.highlighted = tile.lifted = meld && t == sc.meld_opportunity.target_tile;
             tile.is_void_suit = sc.self_void_suit != Suit::None && tile_suit(t) == sc.self_void_suit;
             draw_tile_widget(((meld ? "pg_h_" : "tp_h_") + std::to_string(i)).c_str(), t, tile);
@@ -962,7 +943,7 @@ void render_stage(AppController& app, float width, float height, bool classic, b
         std::max(height - action_height(40.0f * d) - 14.0f * d, ImGui::GetCursorPosY()), action);
 }
 
-void review_panel(AppController& app, ImVec2 size, ReviewLayout layout, AfterFrame& action) {
+void review_panel(AppController& app, TableUiState& state, ImVec2 size, ReviewLayout layout, AfterFrame& action) {
     const auto& c = LayoutContext::current();
     const auto& p = palette();
     const float d = c.density;
@@ -991,7 +972,7 @@ void review_panel(AppController& app, ImVec2 size, ReviewLayout layout, AfterFra
                 dragged = true;
                 if (dy < 0) state.sheet_expanded = true;
                 else if (state.sheet_expanded) state.sheet_expanded = false;
-                else hide_review();
+                else hide_review(state);
             }
             state.sheet_grabbed = false;
         }
@@ -1002,7 +983,7 @@ void review_panel(AppController& app, ImVec2 size, ReviewLayout layout, AfterFra
     } else {
         state.sheet_grabbed = false;
     }
-    if (close && !dragged) hide_review();
+    if (close && !dragged) hide_review(state);
 
     auto header_button = [&](const char* label, bool primary = false) {
         const float w = std::min(button_width(label), room);
@@ -1040,7 +1021,7 @@ void review_panel(AppController& app, ImVec2 size, ReviewLayout layout, AfterFra
 }
 
 // The backdrop is only an extra path. Require the entire click on unclaimed table space.
-void dismiss_review_from_table(bool enabled, float overlay_left) {
+void dismiss_review_from_table(TableUiState& state, bool enabled, float overlay_left) {
     const auto& io = ImGui::GetIO();
     const bool over_table = enabled && io.MousePos.x < overlay_left && !state.over_stage_content &&
         ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() && !ImGui::IsAnyItemHovered();
@@ -1050,7 +1031,7 @@ void dismiss_review_from_table(bool enabled, float overlay_left) {
         const float dy = io.MousePos.y - io.MouseClickedPos[0].y;
         const float threshold = io.MouseDragThreshold * LayoutContext::current().density;
         if (std::max(io.MouseDragMaxDistanceSqr[0], dx * dx + dy * dy) < threshold * threshold)
-            hide_review();
+            hide_review(state);
     }
     if (!enabled || !io.MouseDown[0]) state.backdrop_pressed = false;
 }
@@ -1058,15 +1039,15 @@ void dismiss_review_from_table(bool enabled, float overlay_left) {
 } // namespace
 
 bool close_table_review(const AppController& app) {
-    if (app.scene() != AppScene::MatchTable || !app.has_revealed() || state.owner != &app ||
-        state.context != ImGui::GetCurrentContext() || state.round != app.round_generation() || state.review_closed) {
-        return false;
-    }
-    hide_review();
+    if (app.scene() != AppScene::MatchTable || !app.has_revealed()) return false;
+    auto& state = ui_state_for(app).table;
+    if (!state.active || state.round != app.round_generation() || state.review_closed) return false;
+    hide_review(state);
     return true;
 }
 
 void render_table_view(AppController& app) {
+    auto& state = ui_state_for(app).table;
     const auto& c = LayoutContext::current();
     const float d = c.density;
     const auto start = ImGui::GetCursorPos();
@@ -1074,13 +1055,11 @@ void render_table_view(AppController& app) {
     auto* storage = ImGui::GetStateStorage();
     const auto init_id = ImGui::GetID("##table_initialized");
     // The canvas lifetime, unlike an address, cannot be recycled by a new host/context.
-    const bool new_round = !storage->GetBool(init_id) || state.owner != &app ||
-        state.context != ImGui::GetCurrentContext() || state.round != app.round_generation();
+    const bool new_round = !storage->GetBool(init_id) || !state.active || state.round != app.round_generation();
     if (new_round) {
         storage->SetBool(init_id, true);
-        state = {};
-        state.owner = &app;
-        state.context = ImGui::GetCurrentContext();
+        state = TableUiState{};
+        state.active = true;
         state.round = app.round_generation();
     }
     const bool revealed = app.has_revealed();
@@ -1136,11 +1115,11 @@ void render_table_view(AppController& app) {
         }
         if (ImGui::BeginChild("##table_stage", {std::max(1.0f, stage_w), std::max(1.0f, stage_h)})) {
             state.over_stage_content = false;
-            render_stage(app, stage_w, stage_h, classic, reduced, revealed && (split || !review_open), action, river);
+            render_stage(app, state, stage_w, stage_h, classic, reduced, revealed && (split || !review_open), action, river);
             const bool can_close = review_open && !split && app.scene() == AppScene::MatchTable &&
                 !app.settings_open && !app.ruleset_picker_open && !app.pause_menu_open;
             const float overlay_left = ImGui::GetWindowPos().x + (layout == ReviewLayout::SideOverlay ? total.x - overlay_w : total.x);
-            dismiss_review_from_table(can_close, overlay_left);
+            dismiss_review_from_table(state, can_close, overlay_left);
         }
         ImGui::EndChild();
     } else {
@@ -1151,17 +1130,17 @@ void render_table_view(AppController& app) {
     if (review_open) {
         if (bottom) {
             ImGui::SetCursorPos({start.x, start.y + stage_h});
-            review_panel(app, {total.x, sheet_h}, layout, action);
+            review_panel(app, state, {total.x, sheet_h}, layout, action);
         } else {
             const float width = split ? drawer_w : overlay_w;
             ImGui::SetCursorPos({start.x + total.x - width, start.y});
-            review_panel(app, {width, total.y}, layout, action);
+            review_panel(app, state, {width, total.y}, layout, action);
         }
     } else {
         state.drawer_present = false;
     }
     if (river != -1) state.river = river;
-    river_dialog(app.current_scenario(), river != -1);
+    river_dialog(app.current_scenario(), state, river != -1);
     if (action == AfterFrame::Next) app.next_puzzle();
     else if (action == AfterFrame::Previous) app.prev_puzzle_level();
 }

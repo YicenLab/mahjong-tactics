@@ -2,6 +2,7 @@
 #include "ui/file_dialog.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/theme.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 
 #include <algorithm>
@@ -14,41 +15,29 @@
 
 namespace mt::ui {
 namespace {
-char g_live_kb_buf[512] = "";
-char g_custom_puzzles_buf[512] = "";
-char g_ai_url_buf[256] = "";
-char g_ai_key_buf[256] = "";
-char g_ai_model_buf[128] = "";
-char g_sync_url_buf[256] = "";
-char g_sync_token_buf[256] = "";
-char g_backup_path_buf[512] = "userdata/memory_backup.json";
-char g_stealth_title_buf[128] = "mahjong-tactics";
-std::string g_ai_test_status;
-bool g_ai_test_ok = false;
-std::string g_ruleset_picker_notice;
 
-void sync_buffers_from_config(const AppConfig& cfg) {
-    std::snprintf(g_live_kb_buf, sizeof(g_live_kb_buf), "%s", AppConfig::path_to_utf8(cfg.knowledge.personal_live_dir).c_str());
-    std::snprintf(g_custom_puzzles_buf, sizeof(g_custom_puzzles_buf), "%s", AppConfig::path_to_utf8(cfg.puzzles.custom_dir).c_str());
-    std::snprintf(g_ai_url_buf, sizeof(g_ai_url_buf), "%s", cfg.ai.base_url.c_str());
-    std::snprintf(g_ai_key_buf, sizeof(g_ai_key_buf), "%s", cfg.ai.api_key.c_str());
-    std::snprintf(g_ai_model_buf, sizeof(g_ai_model_buf), "%s", cfg.ai.model.c_str());
-    std::snprintf(g_sync_url_buf, sizeof(g_sync_url_buf), "%s", cfg.sync.server_url.c_str());
-    std::snprintf(g_sync_token_buf, sizeof(g_sync_token_buf), "%s", cfg.sync.auth_token.c_str());
-    std::snprintf(g_stealth_title_buf, sizeof(g_stealth_title_buf), "%s", cfg.stealth.window_title.c_str());
+void sync_buffers_from_config(SettingsUiState& st, const AppConfig& cfg) {
+    std::snprintf(st.live_kb_buf, sizeof(st.live_kb_buf), "%s", AppConfig::path_to_utf8(cfg.knowledge.personal_live_dir).c_str());
+    std::snprintf(st.custom_puzzles_buf, sizeof(st.custom_puzzles_buf), "%s", AppConfig::path_to_utf8(cfg.puzzles.custom_dir).c_str());
+    std::snprintf(st.ai_url_buf, sizeof(st.ai_url_buf), "%s", cfg.ai.base_url.c_str());
+    std::snprintf(st.ai_key_buf, sizeof(st.ai_key_buf), "%s", cfg.ai.api_key.c_str());
+    std::snprintf(st.ai_model_buf, sizeof(st.ai_model_buf), "%s", cfg.ai.model.c_str());
+    std::snprintf(st.sync_url_buf, sizeof(st.sync_url_buf), "%s", cfg.sync.server_url.c_str());
+    std::snprintf(st.sync_token_buf, sizeof(st.sync_token_buf), "%s", cfg.sync.auth_token.c_str());
+    std::snprintf(st.stealth_title_buf, sizeof(st.stealth_title_buf), "%s", cfg.stealth.window_title.c_str());
 }
 
-void save_settings(AppController& app) {
+void save_settings(AppController& app, const SettingsUiState& st) {
     if (supports_external_folders()) {
-        app.config().knowledge.personal_live_dir = AppConfig::utf8_to_path(g_live_kb_buf);
-        app.config().puzzles.custom_dir = AppConfig::utf8_to_path(g_custom_puzzles_buf);
+        app.config().knowledge.personal_live_dir = AppConfig::utf8_to_path(st.live_kb_buf);
+        app.config().puzzles.custom_dir = AppConfig::utf8_to_path(st.custom_puzzles_buf);
     }
-    app.config().ai.base_url = g_ai_url_buf;
-    app.config().ai.api_key = g_ai_key_buf;
-    app.config().ai.model = g_ai_model_buf;
-    app.config().sync.server_url = g_sync_url_buf;
-    app.config().sync.auth_token = g_sync_token_buf;
-    app.config().stealth.window_title = (g_stealth_title_buf[0] != '\0') ? g_stealth_title_buf : "mahjong-tactics";
+    app.config().ai.base_url = st.ai_url_buf;
+    app.config().ai.api_key = st.ai_key_buf;
+    app.config().ai.model = st.ai_model_buf;
+    app.config().sync.server_url = st.sync_url_buf;
+    app.config().sync.auth_token = st.sync_token_buf;
+    app.config().stealth.window_title = (st.stealth_title_buf[0] != '\0') ? st.stealth_title_buf : "mahjong-tactics";
     app.save_config();
     app.reload_knowledge_base();
     app.reload_puzzle_bank();
@@ -464,11 +453,12 @@ void appearance_tab(AppController& app, float w) {
             if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
         }
 
+        auto& st = ui_state_for(app).settings;
         ImGui::Spacing();
         field_label("伪装窗口标题");
         ImGui::SetNextItemWidth(std::min(w, 300.0f * d));
-        if (ImGui::InputText("##stealth_window_title", g_stealth_title_buf, sizeof(g_stealth_title_buf))) {
-            sc.window_title = (g_stealth_title_buf[0] != '\0') ? g_stealth_title_buf : "mahjong-tactics";
+        if (ImGui::InputText("##stealth_window_title", st.stealth_title_buf, sizeof(st.stealth_title_buf))) {
+            sc.window_title = (st.stealth_title_buf[0] != '\0') ? st.stealth_title_buf : "mahjong-tactics";
         }
         if (ImGui::IsItemDeactivatedAfterEdit()) app.save_config();
 
@@ -523,11 +513,11 @@ std::string format_picked_folder_path(const AppController& app, const std::files
     return AppConfig::path_to_utf8(picked);
 }
 
-void choose_notes_folder(AppController& app) {
-    const auto dir = app.resolve_path(AppConfig::utf8_to_path(g_live_kb_buf));
+void choose_notes_folder(AppController& app, SettingsUiState& st) {
+    const auto dir = app.resolve_path(AppConfig::utf8_to_path(st.live_kb_buf));
     if (auto picked = pick_folder_dialog("选择雀理手札/笔记文件夹（严格只读）", dir)) {
         const std::string stored = format_picked_folder_path(app, *picked);
-        std::snprintf(g_live_kb_buf, sizeof(g_live_kb_buf), "%s", stored.c_str());
+        std::snprintf(st.live_kb_buf, sizeof(st.live_kb_buf), "%s", stored.c_str());
         app.config().knowledge.personal_live_dir = AppConfig::utf8_to_path(stored);
         app.config().knowledge.enable_personal_live_override = true;
         app.save_config();
@@ -535,11 +525,11 @@ void choose_notes_folder(AppController& app) {
     }
 }
 
-void choose_puzzles_folder(AppController& app) {
-    const auto dir = app.resolve_path(AppConfig::utf8_to_path(g_custom_puzzles_buf));
+void choose_puzzles_folder(AppController& app, SettingsUiState& st) {
+    const auto dir = app.resolve_path(AppConfig::utf8_to_path(st.custom_puzzles_buf));
     if (auto picked = pick_folder_dialog("选择私有题库文件夹（严格只读）", dir)) {
         const std::string stored = format_picked_folder_path(app, *picked);
-        std::snprintf(g_custom_puzzles_buf, sizeof(g_custom_puzzles_buf), "%s", stored.c_str());
+        std::snprintf(st.custom_puzzles_buf, sizeof(st.custom_puzzles_buf), "%s", stored.c_str());
         app.config().puzzles.custom_dir = AppConfig::utf8_to_path(stored);
         app.config().puzzles.enable_custom_dir = true;
         app.save_config();
@@ -589,7 +579,7 @@ void reference_links(AppController& app, float w) {
     ImGui::PopFont();
 }
 
-void knowledge_tab(AppController& app, float w) {
+void knowledge_tab(AppController& app, SettingsUiState& st, float w) {
     heading("三层知识库挂载策略");
     ImGui::Spacing();
     constexpr const char* labels[]{"雀理手札优先 + 通用进阶补全（推荐）", "仅使用雀理手札", "仅使用内置通用进阶知识库"};
@@ -609,9 +599,9 @@ void knowledge_tab(AppController& app, float w) {
         const float bw = std::min(w, std::max(84.0f, natural_button_width("打开")));
         const bool inline_picker = w >= bw + 10.0f + 190.0f * ui_scale();
         ImGui::SetNextItemWidth(inline_picker ? w - bw - 10.0f : w);
-        ImGui::InputText("##live_kb_path", g_live_kb_buf, sizeof(g_live_kb_buf));
+        ImGui::InputText("##live_kb_path", st.live_kb_buf, sizeof(st.live_kb_buf));
         if (inline_picker) ImGui::SameLine(0.0f, 10.0f);
-        if (action("打开###open_notes_dir", bw, 0.0f, true)) choose_notes_folder(app);
+        if (action("打开###open_notes_dir", bw, 0.0f, true)) choose_notes_folder(app, st);
 
         ImGui::Dummy(ImVec2(0, 12));
         checkbox("启用外部 / 私有题库目录", "custom_puzzles_override", app.config().puzzles.enable_custom_dir, w);
@@ -619,9 +609,9 @@ void knowledge_tab(AppController& app, float w) {
         ImGui::Spacing();
         field_label("私有题库目录（默认 userdata/puzzles）");
         ImGui::SetNextItemWidth(inline_picker ? w - bw - 10.0f : w);
-        ImGui::InputText("##custom_puzzles_path", g_custom_puzzles_buf, sizeof(g_custom_puzzles_buf));
+        ImGui::InputText("##custom_puzzles_path", st.custom_puzzles_buf, sizeof(st.custom_puzzles_buf));
         if (inline_picker) ImGui::SameLine(0.0f, 10.0f);
-        if (action("打开###open_puzzles_dir", bw, 0.0f, true)) choose_puzzles_folder(app);
+        if (action("打开###open_puzzles_dir", bw, 0.0f, true)) choose_puzzles_folder(app, st);
     } else {
         heading("内置手札快照");
         field_label("当前环境使用只读内置资料，不需要选择本机笔记目录。远端同步只读包尚未启用。");
@@ -643,8 +633,8 @@ void knowledge_tab(AppController& app, float w) {
     ImGui::Dummy(ImVec2(0, 14));
     if (action("立即重新加载知识库", w, 38.0f)) {
         if (external) {
-            app.config().knowledge.personal_live_dir = AppConfig::utf8_to_path(g_live_kb_buf);
-            app.config().puzzles.custom_dir = AppConfig::utf8_to_path(g_custom_puzzles_buf);
+            app.config().knowledge.personal_live_dir = AppConfig::utf8_to_path(st.live_kb_buf);
+            app.config().puzzles.custom_dir = AppConfig::utf8_to_path(st.custom_puzzles_buf);
         }
         app.reload_knowledge_base();
         app.reload_puzzle_bank();
@@ -664,14 +654,14 @@ void input_field(const char* label, const char* id, char (&value)[N], float w, I
     ImGui::InputText(id, value, N, flags);
 }
 
-void ai_tab(AppController& app, float w) {
+void ai_tab(AppController& app, SettingsUiState& st, float w) {
     heading("OpenAI 兼容接口（DeepSeek / OpenAI / 本地 Ollama）");
     ImGui::Spacing();
-    input_field("接口地址（Base URL）", "##ai_base_url", g_ai_url_buf, w);
+    input_field("接口地址（Base URL）", "##ai_base_url", st.ai_url_buf, w);
     ImGui::Spacing();
-    input_field("API Key（本地 Ollama 可留空）", "##ai_api_key", g_ai_key_buf, w, ImGuiInputTextFlags_Password);
+    input_field("API Key（本地 Ollama 可留空）", "##ai_api_key", st.ai_key_buf, w, ImGuiInputTextFlags_Password);
     ImGui::Spacing();
-    input_field("模型名称（Model）", "##ai_model", g_ai_model_buf, std::min(w, 340.0f));
+    input_field("模型名称（Model）", "##ai_model", st.ai_model_buf, std::min(w, 340.0f));
     ImGui::Spacing();
     field_label("采样温度（Temperature）");
     float temp = static_cast<float>(app.config().ai.temperature);
@@ -680,38 +670,38 @@ void ai_tab(AppController& app, float w) {
     ImGui::Dummy(ImVec2(0, 12));
     if (action("测试接口连通性", w, 38.0f)) {
         AiConfig tmp = app.config().ai;
-        tmp.base_url = g_ai_url_buf;
-        tmp.api_key = g_ai_key_buf;
-        tmp.model = g_ai_model_buf;
+        tmp.base_url = st.ai_url_buf;
+        tmp.api_key = st.ai_key_buf;
+        tmp.model = st.ai_model_buf;
         auto [ok, msg] = AiCoach::test_connection(tmp);
-        g_ai_test_ok = ok;
-        g_ai_test_status = msg;
+        st.ai_test_ok = ok;
+        st.ai_test_status = msg;
     }
-    if (!g_ai_test_status.empty()) {
+    if (!st.ai_test_status.empty()) {
         ImGui::Spacing();
-        ImGui::TextColored(g_ai_test_ok ? palette().sem_optimal : palette().sem_danger, "%s", g_ai_test_status.c_str());
+        ImGui::TextColored(st.ai_test_ok ? palette().sem_optimal : palette().sem_danger, "%s", st.ai_test_status.c_str());
     }
 }
 
-void sync_tab(AppController& app, float w) {
+void sync_tab(AppController& app, SettingsUiState& st, float w) {
     heading("远端记忆牌组与背诵进度同步（预留接口）");
     ImGui::Spacing();
     checkbox("启用远端同步配置", "sync_enabled", app.config().sync.enabled, w);
     field_label("使用 REST v1 增量同步契约。");
     ImGui::Spacing();
-    input_field("同步服务器地址（Server URL）", "##sync_server_url", g_sync_url_buf, w);
+    input_field("同步服务器地址（Server URL）", "##sync_server_url", st.sync_url_buf, w);
     ImGui::Spacing();
-    input_field("鉴权令牌（Auth Token）", "##sync_auth_token", g_sync_token_buf, w, ImGuiInputTextFlags_Password);
-    const auto st = app.deck_repo().compute_stats();
+    input_field("鉴权令牌（Auth Token）", "##sync_auth_token", st.sync_token_buf, w, ImGuiInputTextFlags_Password);
+    const auto stats = app.deck_repo().compute_stats();
     ImGui::Spacing();
     ImGui::PushFont(font_or_default(fonts().small));
     ImGui::TextColored(palette().ink_secondary, "本地记忆库状态：共 %d 张卡片 · %d 张待复习 · %d 张已掌握 · %d 条待推送变更",
-                       st.total_cards, st.due_cards, st.mastered_cards, st.dirty_items);
+                       stats.total_cards, stats.due_cards, stats.mastered_cards, stats.dirty_items);
     ImGui::PopFont();
     ImGui::Spacing();
     if (action("检查/执行同步", w, 38.0f)) {
-        app.config().sync.server_url = g_sync_url_buf;
-        app.config().sync.auth_token = g_sync_token_buf;
+        app.config().sync.server_url = st.sync_url_buf;
+        app.config().sync.auth_token = st.sync_token_buf;
         app.trigger_sync_now();
     }
     ImGui::Dummy(ImVec2(0, 16));
@@ -722,8 +712,8 @@ void sync_tab(AppController& app, float w) {
     ImGui::Spacing();
     std::filesystem::path path;
     if (external) {
-        input_field("备份文件路径", "##backup_file_path", g_backup_path_buf, w);
-        path = app.resolve_path(AppConfig::utf8_to_path(g_backup_path_buf));
+        input_field("备份文件路径", "##backup_file_path", st.backup_path_buf, w);
+        path = app.resolve_path(AppConfig::utf8_to_path(st.backup_path_buf));
     } else {
         field_label("备份保存在应用数据目录内，不会写入外部目录。");
         path = app.resolve_path(AppConfig::utf8_to_path(app.config().userdata_dir)) / "memory_backup.json";
@@ -826,12 +816,13 @@ void about_update_tab(AppController& app, float w) {
 }
 
 void draw_game_settings_overlay(AppController& app) {
+    auto& st = ui_state_for(app).settings;
     const auto& ctx = LayoutContext::current();
     begin_overlay("##settings_overlay");
     const bool appearing = ImGui::IsWindowAppearing();
     if (appearing) {
-        sync_buffers_from_config(app.config());
-        g_ai_test_status.clear();
+        sync_buffers_from_config(st, app.config());
+        st.ai_test_status.clear();
     }
     const auto safe = ImGui::GetContentRegionAvail();
     const float d = ctx.density;
@@ -843,7 +834,7 @@ void draw_game_settings_overlay(AppController& app) {
     begin_shell("##settings_shell", ImVec2(w, h));
     const float pad = std::min((top_tabs ? 16.0f : 28.0f) * d, w * 0.08f);
     const auto header = measure_header("系统设置", "保存并关闭", w, pad);
-    if (shell_header(header, "系统设置", "保存并关闭", w, pad)) save_settings(app);
+    if (shell_header(header, "系统设置", "保存并关闭", w, pad)) save_settings(app, st);
     const int previous_tab = app.settings_tab;
     ImVec2 body_pos, body_size;
     settings_navigation(app, top_tabs, rail_w, w, h, header.bottom, body_pos, body_size);
@@ -857,9 +848,9 @@ void draw_game_settings_overlay(AppController& app) {
     push_touch_padding();
     switch (app.settings_tab) {
         case 0: appearance_tab(app, form_w); break;
-        case 1: knowledge_tab(app, form_w); break;
-        case 2: ai_tab(app, form_w); break;
-        case 3: sync_tab(app, form_w); break;
+        case 1: knowledge_tab(app, st, form_w); break;
+        case 2: ai_tab(app, st, form_w); break;
+        case 3: sync_tab(app, st, form_w); break;
         case 4: about_update_tab(app, form_w); break;
         default: break;
     }
@@ -956,10 +947,11 @@ bool draw_rule(const RulesetCatalogItem& item, const RuleCard& m, float w, float
 constexpr const char* kRuleFooter = "提示：各规则共享通用牌效与听牌计算；新增规则后会在此显示。";
 
 void draw_ruleset_picker_overlay(AppController& app) {
+    auto& st = ui_state_for(app).settings;
     const auto& ctx = LayoutContext::current();
     begin_overlay("##ruleset_picker_overlay");
     const bool appearing = ImGui::IsWindowAppearing();
-    if (appearing) g_ruleset_picker_notice.clear();
+    if (appearing) st.ruleset_picker_notice.clear();
     const auto safe = ImGui::GetContentRegionAvail();
     const float d = ctx.density;
     const bool full = ctx.compact() || safe.x < 720.0f * d;
@@ -969,7 +961,7 @@ void draw_ruleset_picker_overlay(AppController& app) {
     const float inner = std::max(1.0f, w - 2.0f * pad);
     const int cols = ctx.viewport == ViewportClass::CompactPortrait || w < 720.0f * d || inner < 500.0f * ui_scale() ? 1 : 2;
     const auto header = measure_header("选择麻种与规则", "关闭", w, pad);
-    const char* sub = g_ruleset_picker_notice.empty() ? "切换规则后自动同步对应牌理引擎、专项训练与知识库分仓" : g_ruleset_picker_notice.c_str();
+    const char* sub = st.ruleset_picker_notice.empty() ? "切换规则后自动同步对应牌理引擎、专项训练与知识库分仓" : st.ruleset_picker_notice.c_str();
     ImFont* sf = font_or_default(fonts().small);
     const float body_top = header.bottom + wrap_height(sf, sub, inner) + 10.0f * d;
     float h = safe.y;
@@ -981,7 +973,7 @@ void draw_ruleset_picker_overlay(AppController& app) {
     if (shell_header(header, "选择麻种与规则", "关闭", w, pad)) app.ruleset_picker_open = false;
     ImGui::SetCursorPos(ImVec2(pad, header.bottom));
     ImGui::PushTextWrapPos(pad + inner);
-    text(sub, sf, g_ruleset_picker_notice.empty() ? palette().ink_secondary : palette().accent_primary);
+    text(sub, sf, st.ruleset_picker_notice.empty() ? palette().ink_secondary : palette().accent_primary);
     ImGui::PopTextWrapPos();
     ImGui::SetCursorPos(ImVec2(0, body_top));
     if (appearing) ImGui::SetNextWindowScroll(ImVec2(0, 0));
@@ -1001,7 +993,7 @@ void draw_ruleset_picker_overlay(AppController& app) {
             if (item.implemented) {
                 app.switch_ruleset(item.id);
                 app.ruleset_picker_open = false;
-            } else g_ruleset_picker_notice = "「" + item.short_name + "」即将支持，暂时不能切换。";
+            } else st.ruleset_picker_notice = "「" + item.short_name + "」即将支持，暂时不能切换。";
         }
         if (col == cols - 1 || i + 1 == catalog.size()) y += rh + grid.gap;
     }

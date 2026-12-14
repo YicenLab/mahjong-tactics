@@ -1,6 +1,7 @@
 #include "ui/tile_renderer.hpp"
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
+#include "ui/ui_state.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,9 +10,6 @@
 namespace mt::ui {
 
 namespace {
-
-// Smooth per-tile lift animation state (exponential ease-out per impeccable motion spec)
-std::unordered_map<ImGuiID, float> g_hover_anim;
 
 ImU32 col_u32(float r, float g, float b, float a = 1.0f) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, a));
@@ -295,7 +293,7 @@ bool draw_tile_widget(const char* unique_id, TileId tile, const TileVisualOption
 
     // Exponential ease-out hover lift animation
     float target_lift = (opts.lifted || opts.highlighted || (opts.interactive && hovered)) ? 1.0f : 0.0f;
-    float& cur = g_hover_anim[wid];
+    float& cur = tile_hover_anim_state()[wid];
     float dt = std::min(ImGui::GetIO().DeltaTime, 0.05f);
     cur += (target_lift - cur) * (1.0f - std::exp(-18.0f * dt));
     if (std::abs(cur - target_lift) < 0.005f) cur = target_lift;

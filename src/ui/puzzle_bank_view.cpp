@@ -1,6 +1,7 @@
 #include "ui/puzzle_bank_view.hpp"
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 
 #include <algorithm>
@@ -12,8 +13,6 @@
 namespace mt::ui {
 
 namespace {
-
-PuzzleFilter g_selected_filter = PuzzleFilter::All;
 
 inline ImFont* safe_font(ImFont* f) { return widgets::font_or_default(f); }
 
@@ -255,6 +254,8 @@ void render_puzzle_bank_view(AppController& app) {
         ImGui::SetCursorScreenPos(ImVec2(sum_p.x, sum_p.y + summary_h + 10.0f));
     }
 
+    auto& bank_ui = ui_state_for(app).puzzle_bank;
+
     // 3. Wrapping category/status filter chips
     {
         float cursor_x = pad_x;
@@ -271,7 +272,7 @@ void render_puzzle_bank_view(AppController& app) {
                 cursor_y += row_h + gap_y;
             }
             ImGui::SetCursorPos(ImVec2(cursor_x, cursor_y));
-            const bool active = (g_selected_filter == spec.filter);
+            const bool active = (bank_ui.selected_filter == spec.filter);
             if (active) {
                 ImGui::PushStyleColor(ImGuiCol_Button, pal.accent_primary);
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
@@ -283,7 +284,7 @@ void render_puzzle_bank_view(AppController& app) {
             }
             const std::string cid = std::string(spec.label) + "##puzzle_filter_" + std::to_string(static_cast<int>(spec.filter));
             if (accepted_tap(ImGui::Button(cid.c_str(), ImVec2(chip_w, row_h)))) {
-                g_selected_filter = spec.filter;
+                bank_ui.selected_filter = spec.filter;
             }
             if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImGui::PopStyleColor(3);
@@ -294,7 +295,7 @@ void render_puzzle_bank_view(AppController& app) {
     }
 
     // 4. Scrollable responsive grid of levels
-    const auto visible_items = app.puzzle_repo().list_visible(g_selected_filter);
+    const auto visible_items = app.puzzle_repo().list_visible(bank_ui.selected_filter);
     const float scroll_h = std::max(1.0f, win_size.y - ImGui::GetCursorPosY() - 14.0f);
     ImGui::SetCursorPosX(pad_x);
     ImGui::BeginChild("##puzzle_grid_scroll", ImVec2(content_w, scroll_h), false,
@@ -330,11 +331,11 @@ void render_puzzle_bank_view(AppController& app) {
                 for (size_t col = 0; col < labels.size(); ++col) {
                     if (col) ImGui::SameLine(0.0f, gap);
                     const auto& item = *visible_items[row + col];
-                    const int index = g_selected_filter == PuzzleFilter::All ? static_cast<int>(row + col + 1)
+                    const int index = bank_ui.selected_filter == PuzzleFilter::All ? static_cast<int>(row + col + 1)
                                                                            : app.puzzle_repo().visible_index_of(item.id);
                     if (draw_puzzle_level_card(item, index > 0 ? index : item.source_id,
                                                app.puzzle_repo().get_progress(item.id), labels[col], card_w, height))
-                        app.start_puzzle_level(item.id, g_selected_filter == PuzzleFilter::Failed);
+                        app.start_puzzle_level(item.id, bank_ui.selected_filter == PuzzleFilter::Failed);
                 }
             }
         }

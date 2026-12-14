@@ -1,4 +1,5 @@
 #include "ui/coach_drawer.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 #include "ui/tile_renderer.hpp"
 
@@ -9,9 +10,6 @@
 
 namespace mt::ui {
 namespace {
-
-char g_followup_buf[256] = "";
-bool g_show_all_candidates = false;
 
 using widgets::small_font;
 using widgets::bold_font;
@@ -344,10 +342,11 @@ void render_candidates(AppController& app, const OfflineReview& rev, bool narrow
         ImGui::TableSetupColumn("安全度", ImGuiTableColumnFlags_WidthStretch, 2.3f);
         ImGui::TableHeadersRow();
     }
+    auto& coach_ui = ui_state_for(app).coach;
     for (size_t i = 0; i < rev.analysis.candidates.size(); ++i) {
         const auto& c = rev.analysis.candidates[i];
         const bool user = c.tile == rev.user_discard;
-        if (!g_show_all_candidates && i >= 4 && !user && c.tile != old_pin) continue;
+        if (!coach_ui.show_all_candidates && i >= 4 && !user && c.tile != old_pin) continue;
         if (narrow) {
             compact_candidate(app, c, user);
             // Use one snapshot to avoid opening the same child twice in a frame that switches rows.
@@ -365,9 +364,9 @@ void render_candidates(AppController& app, const OfflineReview& rev, bool narrow
     if (rev.analysis.candidates.size() > 4) {
         ImGui::PushFont(small_font());
         ImGui::PushStyleColor(ImGuiCol_Text, p.ink_secondary);
-        const char* label = g_show_all_candidates ? "收起候选列表###candidate_list_toggle" : "展开全部候选出牌###candidate_list_toggle";
+        const char* label = coach_ui.show_all_candidates ? "收起候选列表###candidate_list_toggle" : "展开全部候选出牌###candidate_list_toggle";
         const float w = std::min(ImGui::GetContentRegionAvail().x, ImGui::CalcTextSize(label, nullptr, true).x + 2.0f * ImGui::GetStyle().FramePadding.x);
-        if (accepted_tap(ImGui::Button(label, ImVec2(w, action_height())))) g_show_all_candidates = !g_show_all_candidates;
+        if (accepted_tap(ImGui::Button(label, ImVec2(w, action_height())))) coach_ui.show_all_candidates = !coach_ui.show_all_candidates;
         ImGui::PopStyleColor();
         ImGui::PopFont();
     }
@@ -454,16 +453,17 @@ void render_ai(AppController& app) {
     if (!snap.current_stream_buffer.empty()) wrapped(p.ink_primary, snap.current_stream_buffer);
     else if (snap.is_streaming) wrapped(p.ink_secondary, "正在结合精确牌理数据与笔记生成讲解...");
     if (!snap.is_streaming && !snap.visible_history.empty()) {
+        auto& coach_ui = ui_state_for(app).coach;
         vertical_gap(6.0f);
         const float send_w = std::min(w, std::max(ctx.min_tap_target(), ImGui::CalcTextSize("发送").x + 2.0f * ImGui::GetStyle().FramePadding.x));
         const bool stack = w - send_w - ImGui::GetStyle().ItemSpacing.x < 10.0f * ImGui::GetFontSize();
         ImGui::SetNextItemWidth(stack ? w : w - send_w - ImGui::GetStyle().ItemSpacing.x);
-        const bool enter = ImGui::InputTextWithHint("##ai_followup", "继续追问", g_followup_buf, sizeof(g_followup_buf), ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool enter = ImGui::InputTextWithHint("##ai_followup", "继续追问", coach_ui.followup_buf, sizeof(coach_ui.followup_buf), ImGuiInputTextFlags_EnterReturnsTrue);
         if (!stack) ImGui::SameLine();
         const bool send = accepted_tap(ImGui::Button("发送", ImVec2(stack ? w : send_w, h)));
-        if ((enter || send) && g_followup_buf[0] != '\0') {
-            app.send_ai_followup(g_followup_buf);
-            g_followup_buf[0] = '\0';
+        if ((enter || send) && coach_ui.followup_buf[0] != '\0') {
+            app.send_ai_followup(coach_ui.followup_buf);
+            coach_ui.followup_buf[0] = '\0';
         }
     }
 }
@@ -475,8 +475,9 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
     const auto& p = palette();
     app.hovered_candidate_tile = kInvalidTile;
     if (new_round) {
-        g_show_all_candidates = false;
-        g_followup_buf[0] = '\0';
+        auto& coach_ui = ui_state_for(app).coach;
+        coach_ui.show_all_candidates = false;
+        coach_ui.followup_buf[0] = '\0';
     }
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.drawer_bg);
     const float pad = (ctx.compact() ? 12.0f : 20.0f) * ctx.density;
