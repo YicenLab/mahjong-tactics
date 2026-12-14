@@ -158,6 +158,10 @@ int main(int argc, char** argv) {
         }
         SDL_GL_MakeCurrent(window, gl_context);
         SDL_GL_SetSwapInterval(1);
+        GLint max_tex_size = 4096;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+        const mt::ui::FontProfile font_profile =
+            (max_tex_size < 8192) ? mt::ui::FontProfile::Mobile4096 : mt::ui::FontProfile::Desktop;
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -171,18 +175,21 @@ int main(int argc, char** argv) {
         mt::ui::set_system_dark_mode(os_dark);
         mt::ui::apply_stealth_config(app.config().stealth);
         mt::ui::set_theme(app.config().theme_id);
-        mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
+        mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts", font_profile);
         mt::ui::apply_game_theme();
 
         ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
         ImGui_ImplOpenGL3_Init(glsl_version);
 
-        auto upload_fonts_and_free_cpu_ram = [&]() {
-            ImGui_ImplOpenGL3_CreateFontsTexture();
+        auto free_cpu_font_ram = [&]() {
             io.Fonts->ClearInputData();
             io.Fonts->ClearTexData();
         };
-        upload_fonts_and_free_cpu_ram();
+        // Calling CreateFontsTexture() alone leaves ShaderHandle == 0, causing the first
+        // ImGui_ImplOpenGL3_NewFrame() to run CreateDeviceObjects() -> CreateFontsTexture()
+        // a second time after CPU font buffers were already cleared.
+        ImGui_ImplOpenGL3_CreateDeviceObjects();
+        free_cpu_font_ram();
 
         bool done = false;
         int active_anim_frames = 30;
@@ -244,9 +251,10 @@ int main(int argc, char** argv) {
             if (scale_changed || kb_needs_glyphs) {
                 applied_user_scale = app.config().ui_scale;
                 ImGui_ImplOpenGL3_DestroyFontsTexture();
-                mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts");
+                mt::ui::load_chinese_fonts(applied_user_scale, mt::ui::collect_kb_scan_dirs(app), exe_dir / "data" / "fonts", font_profile);
                 mt::ui::apply_game_theme();
-                upload_fonts_and_free_cpu_ram();
+                ImGui_ImplOpenGL3_CreateFontsTexture();
+                free_cpu_font_ram();
                 active_anim_frames = 30;
             }
 
