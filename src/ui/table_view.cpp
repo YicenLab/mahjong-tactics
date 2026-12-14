@@ -88,7 +88,7 @@ void center_line(const std::string& text, float width, const ImVec4& color) {
     ImGui::PopTextWrapPos();
 }
 
-float table_header(AppController& app, float width, float pad, bool show_title, bool offer_review) {
+float table_header(AppController& app, float width, float pad, bool show_title, bool offer_review, bool inline_title_only = false) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     const float d = ctx.density;
@@ -148,7 +148,7 @@ float table_header(AppController& app, float width, float pad, bool show_title, 
         const float inline_x = pad + bw + 12.0f * d;
         const float title_w = sf->CalcTextSizeA(sf->FontSize, FLT_MAX, 0, title.c_str()).x;
         const bool inline_title = inline_x + title_w + 8.0f * d <= title_edge;
-        if (inline_title || !puzzle) {
+        if (inline_title || (!puzzle && !inline_title_only)) {
             ImGui::SetCursorPos({inline_title ? inline_x : pad, inline_title ? top + (ph - sf->FontSize) * 0.5f : bottom + 6.0f * d});
             ImGui::PushFont(sf);
             ImGui::PushTextWrapPos(width - pad);
@@ -368,7 +368,7 @@ float puzzle_prompt(AppController& app, float w, float y, float pad, bool reduce
     const auto& sc = app.current_scenario();
     const float d = c.density;
     if (reduced) return y;
-    const float width = std::min(620.0f * d, w - 2.0f * pad);
+    const float width = std::min(780.0f * d, w - 2.0f * pad);
     ImGui::SetCursorPos({(w - width) * 0.5f, y});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f * d, 10.0f * d});
@@ -417,9 +417,24 @@ struct HandRows {
     }
 };
 
-HandRows hand_rows(float room, bool drawn, bool annotated) {
+HandRows hand_rows(float room, bool drawn, bool annotated, bool compact_readonly = false) {
     const auto& c = LayoutContext::current();
     const float d = c.density;
+    if (compact_readonly) {
+        if (room >= 440.0f * d) {
+            const float gap = 2.0f * d;
+            const float drawn_gap = (drawn ? 7.0f : 2.0f) * d;
+            const float w = std::clamp((room - 13.0f * gap - (drawn_gap - gap)) / 14.0f, 1.0f, 38.0f * d);
+            return {w, w * 1.41f, gap, drawn_gap, 22.0f * d, 14};
+        }
+        const float gap = 3.0f * d;
+        const float drawn_gap = (drawn ? 7.0f : 3.0f) * d;
+        const float min_w = 28.0f * d;
+        const int cols = std::clamp(static_cast<int>((room + gap - (drawn_gap - gap)) / (min_w + gap)), 1, 7);
+        const float eff_drawn_gap = cols == 1 ? gap : drawn_gap;
+        const float w = std::clamp((room - (cols - 1) * gap - (eff_drawn_gap - gap)) / cols, 1.0f, 38.0f * d);
+        return {w, w * 1.41f, gap, eff_drawn_gap, 22.0f * d, cols};
+    }
     const bool portrait = c.viewport == ViewportClass::CompactPortrait;
     const float gap = (portrait ? 4.0f : 3.0f) * d;
     float drawn_gap = (drawn ? (portrait ? 8.0f : 13.0f) : gap / d) * d;
@@ -455,32 +470,82 @@ void paint_hand(const std::vector<TileId>& tiles, const HandRows& rows, float wi
     }
 }
 
-void ukeire_preview(const DiscardCandidate& candidate, float width, float pad, bool text_only) {
+struct UkeireTrayMetrics {
+    float tray_w, pad_x, pad_y, tw, gap, sub_h, est_h;
+    int show;
+};
+
+UkeireTrayMetrics measure_ukeire_tray(float width, float pad, bool text_only, bool compact_tray, int tile_count) {
+    const float d = LayoutContext::current().density;
+    auto* sf = small_font();
+    const float tray_w = std::max(1.0f, std::min(width - 2.0f * pad, compact_tray ? 520.0f * d : 780.0f * d));
+    const float pad_x = std::min(compact_tray ? 10.0f * d : 14.0f * d, tray_w * 0.1f);
+    const float pad_y = compact_tray ? 6.0f * d : 9.0f * d;
+    const float inner_w = std::max(1.0f, tray_w - 2.0f * pad_x);
+    const float target_tw = compact_tray ? 28.0f * d : 38.0f * d;
+    const float gap = (compact_tray ? 4.0f : 6.0f) * d;
+    const float sub_h = std::clamp(sf->FontSize * 0.82f, 12.0f, 16.0f) + 4.0f * d;
+
+    int show = 0;
+    float tw = target_tw;
+    if (!text_only && tile_count > 0) {
+        const int capped = std::min(12, tile_count);
+        const int cols = std::max(1, static_cast<int>((inner_w + gap) / (target_tw + gap)));
+        if (capped <= cols) {
+            show = capped;
+        } else {
+            const float fit_tw = (inner_w - (capped - 1) * gap) / static_cast<float>(capped);
+            if (fit_tw >= 22.0f * d) {
+                tw = std::min(target_tw, fit_tw);
+                show = capped;
+            } else {
+                show = std::min(12, cols);
+                tw = std::min(target_tw, inner_w);
+            }
+        }
+    }
+
+    const float spacing_y = ImGui::GetStyle().ItemSpacing.y;
+    float est_h = 2.0f * pad_y + sf->FontSize;
+    if (show > 0) est_h += spacing_y + tw * 1.4f + spacing_y + sub_h;
+    return {tray_w, pad_x, pad_y, tw, gap, sub_h, est_h, show};
+}
+
+void ukeire_preview(const DiscardCandidate& candidate, float width, float pad, bool text_only, bool compact_tray) {
     const auto& p = palette();
     const float d = LayoutContext::current().density;
-    ImGui::SetCursorPosX(pad);
+    const auto m = measure_ukeire_tray(width, pad, text_only, compact_tray, static_cast<int>(candidate.ukeire.tiles.size()));
+    ImGui::SetCursorPosX((width - m.tray_w) * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.felt_inner);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {m.pad_x, m.pad_y});
+    ImGui::BeginChild("##ukeire_tray", {m.tray_w, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
     ImGui::PushFont(small_font());
+    const float inner_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
     const std::string label = "切 " + tile_to_zh(candidate.tile) + " · 进张 " + std::to_string(candidate.ukeire.ukeire_kinds) +
                               " 门 / " + std::to_string(candidate.ukeire.remaining_count) + " 张";
-    center_line(label, width - 2.0f * pad, p.accent_primary);
+    center_line(label, inner_w, p.accent_primary);
     ImGui::PopFont();
-    if (text_only) return;
-    const float tw = 28.0f * d, gap = 4.0f * d;
-    const int limit = std::min(12, static_cast<int>((width - 2.0f * pad + gap) / (tw + gap)));
-    const int show = std::min(limit, static_cast<int>(candidate.ukeire.tiles.size()));
-    if (show <= 0) return;
-    ImGui::SetCursorPosX((width - show * (tw + gap) + gap) * 0.5f);
-    for (int i = 0; i < show; ++i) {
-        if (i) ImGui::SameLine(0.0f, gap);
-        const auto& wait = candidate.ukeire.tiles[i];
-        TileVisualOptions tile;
-        tile.width = tw; tile.height = tw * 1.4f;
-        tile.badge = wait.is_good_shape ? TileBadge::GoodShape : TileBadge::None;
-        tile.sub_label = "x" + std::to_string(wait.remaining);
-        draw_tile_widget(("uk_prev_" + std::to_string(i)).c_str(), wait.tile, tile);
-        mark_stage_content();
+    if (m.show > 0) {
+        const float row_w = m.show * m.tw + (m.show - 1) * m.gap;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (inner_w - row_w) * 0.5f));
+        for (int i = 0; i < m.show; ++i) {
+            if (i) ImGui::SameLine(0.0f, m.gap);
+            const auto& wait = candidate.ukeire.tiles[i];
+            TileVisualOptions tile;
+            tile.width = m.tw;
+            tile.height = m.tw * 1.4f;
+            tile.badge = wait.is_good_shape ? TileBadge::GoodShape : TileBadge::None;
+            tile.sub_label = "x" + std::to_string(wait.remaining);
+            draw_tile_widget(("uk_prev_" + std::to_string(i)).c_str(), wait.tile, tile);
+            mark_stage_content();
+        }
+        ImGui::Dummy({0.0f, m.sub_h});
     }
-    ImGui::Dummy({0, 10.0f * d});
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    mark_stage_content(2.0f * d);
 }
 
 float landscape_review_width(ImVec2 total, float density) {
@@ -533,20 +598,22 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
     TileId drawn = sc.self_hand.drawn_tile;
     if (const auto it = std::find(tiles.begin(), tiles.end(), drawn); is_valid_tile(drawn) && it != tiles.end()) tiles.erase(it);
     else drawn = kInvalidTile;
-    const auto rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed);
+    const bool compact_readonly = revealed && reduced;
+    const auto rows = hand_rows(width - 2.0f * pad, is_valid_tile(drawn), revealed, compact_readonly);
+    const float hand_h = rows.height(tiles.size() + (is_valid_tile(drawn) ? 1u : 0u));
     const auto preview = app.preview_candidate_tile();
     const auto& rev = app.current_review();
+
+    const DiscardCandidate* preview_cand = nullptr;
     if (revealed) {
         const auto it = std::find_if(rev.analysis.candidates.begin(), rev.analysis.candidates.end(),
                                      [preview](const auto& candidate) { return candidate.tile == preview; });
-        if (it != rev.analysis.candidates.end() && (!reduced || is_valid_tile(app.selected_candidate_tile))) {
-            ImGui::SetCursorPos({pad, y});
-            ukeire_preview(*it, width, pad, reduced || c.low_height());
-            y = ImGui::GetCursorPosY();
-        }
+        if (it != rev.analysis.candidates.end() && !(reduced && height < 110.0f * d)) preview_cand = &(*it);
     }
-    if (!sc.self_hand.melds.empty() && !reduced) {
-        ImGui::SetCursorPos({pad, y});
+
+    auto draw_melds_line = [&](float line_y) {
+        if (sc.self_hand.melds.empty() || reduced) return line_y;
+        ImGui::SetCursorPos({pad, line_y});
         ImGui::PushFont(small_font());
         const bool kong = std::any_of(sc.self_hand.melds.begin(), sc.self_hand.melds.end(), [](const Meld& m) {
             return m.type == MeldType::AnGang || m.type == MeldType::MingGang;
@@ -555,20 +622,66 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
         center_line("我方副露：" + meld_summary(sc.self_hand.melds) + (endgame ? "（无叫须退税）" : ""),
                     width - 2.0f * pad, p.accent_primary);
         ImGui::PopFont();
-        y = ImGui::GetCursorPosY();
+        return item_end_local().y + 6.0f * d;
+    };
+
+    const float badge_gap = revealed ? (compact_readonly ? 26.0f : 34.0f) * d : 7.0f * d;
+    if (sc.pure_hand_mode && !reduced) {
+        if (preview_cand) {
+            ImGui::SetCursorPos({pad, y + (revealed ? 16.0f * d : 0.0f)});
+            ukeire_preview(*preview_cand, width, pad, c.low_height(), false);
+            y = item_end_local().y;
+        }
+        y = draw_melds_line(y);
+        if (!revealed && confirm && c.pointer == PointerMode::Touch) {
+            const auto tip = is_valid_tile(app.selected_hand_tile) ? "再点一次，打出 " + tile_to_zh(app.selected_hand_tile)
+                                                                   : std::string("点一张手牌选中，再点一次打出");
+            ImGui::SetCursorPos({pad, y + 6.0f * d});
+            ImGui::PushFont(small_font());
+            center_line(tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
+            ImGui::PopFont();
+            y = item_end_local().y;
+        }
+        const float min_y = y + (revealed ? badge_gap : 18.0f * d);
+        const float bottom_anchor = height - hand_h - (desktop_buttons && revealed ? 78.0f * d : (is_valid_tile(drawn) ? 23.0f : 16.0f) * d);
+        y = revealed ? min_y : std::clamp(min_y + 18.0f * d, min_y, std::max(min_y, bottom_anchor));
+    } else if (compact_readonly) {
+        const float avail_for_tray = height - y - hand_h - badge_gap - 10.0f * d;
+        if (preview_cand) {
+            const bool text_only = c.low_height() || avail_for_tray < 76.0f * d;
+            const auto tray_m = measure_ukeire_tray(width, pad, text_only, true, static_cast<int>(preview_cand->ukeire.tiles.size()));
+            const float group_h = tray_m.est_h + badge_gap + hand_h;
+            const float group_top = y + std::max(4.0f * d, (height - y - group_h) * 0.42f);
+            ImGui::SetCursorPos({pad, group_top});
+            ukeire_preview(*preview_cand, width, pad, text_only, true);
+            y = std::max(item_end_local().y + badge_gap, group_top + tray_m.est_h + badge_gap);
+        } else {
+            y = std::max(y + 16.0f * d, y + (height - y - hand_h) * 0.5f);
+        }
+    } else {
+        y = draw_melds_line(y);
+        const float footer = desktop_buttons && revealed ? 78.0f * d : (is_valid_tile(drawn) ? 23.0f : 16.0f) * d;
+        float hand_y = std::max(y + (revealed ? badge_gap : 7.0f * d), height - hand_h - footer);
+        if (preview_cand) {
+            const bool text_only = reduced || c.low_height();
+            const auto tray_m = measure_ukeire_tray(width, pad, text_only, false, static_cast<int>(preview_cand->ukeire.tiles.size()));
+            const float tray_y = std::max(y + 4.0f * d, hand_y - tray_m.est_h - badge_gap);
+            ImGui::SetCursorPos({pad, tray_y});
+            ukeire_preview(*preview_cand, width, pad, text_only, false);
+            hand_y = std::max(hand_y, item_end_local().y + badge_gap);
+        }
+        if (!revealed && confirm && c.pointer == PointerMode::Touch) {
+            const auto tip = is_valid_tile(app.selected_hand_tile) ? "再点一次，打出 " + tile_to_zh(app.selected_hand_tile)
+                                                                   : std::string("点一张手牌选中，再点一次打出");
+            ImGui::SetCursorPos({pad, std::max(y, hand_y - 36.0f * d)});
+            ImGui::PushFont(small_font());
+            center_line(tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
+            ImGui::PopFont();
+            hand_y = std::max(hand_y, item_end_local().y + 7.0f * d);
+        }
+        y = hand_y;
     }
-    const float hand_h = rows.height(tiles.size() + (is_valid_tile(drawn) ? 1u : 0u));
-    if (!revealed && confirm && c.pointer == PointerMode::Touch) {
-        const auto tip = is_valid_tile(app.selected_hand_tile) ? "再点一次，打出 " + tile_to_zh(app.selected_hand_tile)
-                                                               : std::string("点一张手牌选中，再点一次打出");
-        ImGui::SetCursorPos({pad, std::max(y, height - hand_h - 56.0f * d)});
-        ImGui::PushFont(small_font());
-        center_line(tip, width - 2.0f * pad, is_valid_tile(app.selected_hand_tile) ? p.accent_primary : p.felt_text_muted);
-        ImGui::PopFont();
-        y = item_end_local().y;
-    }
-    const float footer = desktop_buttons && revealed ? 78.0f * d : (is_valid_tile(drawn) ? 23.0f : 16.0f) * d;
-    y = std::max(y + (revealed ? 24.0f : 7.0f) * d, height - hand_h - footer);
+
     paint_hand(tiles, rows, width, y, drawn, [&](TileId id, int index, bool drawn_tile, TileVisualOptions op) {
         op.interactive = !app.has_revealed();
         op.is_void_suit = sc.self_void_suit != Suit::None && tile_suit(id) == sc.self_void_suit;
@@ -595,8 +708,14 @@ void discard_hand(AppController& app, std::vector<TileId> tiles, float width, fl
             else app.selected_hand_tile = id;
         }
     });
-    if (desktop_buttons && revealed) table_review_actions(app, width, pad, std::max(height - action_height(40.0f * d) - 14.0f * d, y + hand_h + 22.0f * d), action);
-    else ImGui::Dummy({0, is_valid_tile(drawn) ? 14.0f * d : 4.0f * d});
+    if (desktop_buttons && revealed) {
+        const float btn_y = sc.pure_hand_mode && !reduced
+            ? y + hand_h + 24.0f * d
+            : std::max(height - action_height(40.0f * d) - 14.0f * d, y + hand_h + 22.0f * d);
+        table_review_actions(app, width, pad, btn_y, action);
+    } else {
+        ImGui::Dummy({0, is_valid_tile(drawn) ? 14.0f * d : 4.0f * d});
+    }
 }
 
 void group_hand(AppController& app, const std::vector<TileId>& hand, float width, float y, float pad, bool swapping) {
@@ -796,18 +915,40 @@ void render_stage(AppController& app, float width, float height, bool classic, b
     if (height < 70.0f * d && reduced) return; // Expanded reader can leave only a backdrop strip.
     const bool focused = sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::TenpaiSpeed;
     const bool meld = sc.mode == DrillMode::PengGangDecision;
-    float y = table_header(app, available, pad, !reduced,
-                           app.has_revealed() && state.review_closed);
+    float y = table_header(app, available, pad, true,
+                           app.has_revealed() && state.review_closed, reduced);
+    const auto hand = sc.self_hand.to_sorted_tiles();
     if (!sc.pure_hand_mode && !focused) y = situation(sc, available, y, pad, classic, reduced, river);
-    else if (sc.pure_hand_mode) y = puzzle_prompt(app, available, y + (classic ? 10.0f * d : 0.0f), pad, reduced);
-    else if (!reduced) {
+    else if (sc.pure_hand_mode) {
+        if (!reduced) {
+            const float room = available - 2.0f * pad;
+            const auto rows = hand_rows(room, is_valid_tile(sc.self_hand.drawn_tile), app.has_revealed());
+            const float hand_h = rows.height(hand.size());
+            const float prompt_h = 104.0f * d;
+            float tray_h = 0.0f;
+            if (app.has_revealed()) {
+                const auto preview = app.preview_candidate_tile();
+                const auto& cands = app.current_review().analysis.candidates;
+                const auto it = std::find_if(cands.begin(), cands.end(), [preview](const auto& x) { return x.tile == preview; });
+                if (it != cands.end()) {
+                    tray_h = measure_ukeire_tray(available, pad, c.low_height(), false, static_cast<int>(it->ukeire.tiles.size())).est_h + 16.0f * d;
+                }
+            }
+            const float actions_h = (desktop_buttons && app.has_revealed()) ? (action_height(40.0f * d) + 24.0f * d) : 16.0f * d;
+            const float gap_h = (app.has_revealed() ? 34.0f : 36.0f) * d;
+            const float est_block_h = prompt_h + tray_h + gap_h + hand_h + actions_h;
+            if (height - y > est_block_h + 40.0f * d) {
+                y += std::clamp((height - y - est_block_h) * 0.42f, 10.0f * d, 210.0f * d);
+            }
+        }
+        y = puzzle_prompt(app, available, y + (classic ? 10.0f * d : 0.0f), pad, reduced);
+    } else if (!reduced) {
         ImGui::SetCursorPos({pad, y});
         ImGui::PushFont(small_font());
         center_line(sc.prompt_hint, available - 2.0f * pad, p.felt_text_muted);
         ImGui::PopFont();
         y = ImGui::GetCursorPosY() + 6.0f * d;
     }
-    const auto hand = sc.self_hand.to_sorted_tiles();
     if (!focused && !meld) {
         discard_hand(app, hand, available, height, y, pad, reduced, desktop_buttons, action);
         return;
@@ -963,8 +1104,11 @@ void render_table_view(AppController& app) {
     const bool review_open = revealed && !state.review_closed;
     const bool short_window = c.low_height();
     const float overlay_w = short_window ? landscape_review_width(total, d) : 0.0f;
+    const bool desktop_split = !c.portrait_sheet() ||
+        (c.viewport == ViewportClass::MediumTablet && c.pointer == PointerMode::Mouse &&
+         total.x >= 900.0f * d && total.x > total.y);
     const auto layout = short_window ? (overlay_w == total.x ? ReviewLayout::FullPage : ReviewLayout::SideOverlay)
-        : (c.portrait_sheet() ? ReviewLayout::BottomSheet : ReviewLayout::Split);
+        : (desktop_split ? ReviewLayout::Split : ReviewLayout::BottomSheet);
     const bool bottom = layout == ReviewLayout::BottomSheet;
     const bool split = layout == ReviewLayout::Split;
     const bool full_review = review_open && layout == ReviewLayout::FullPage;
@@ -975,9 +1119,12 @@ void render_table_view(AppController& app) {
     if (split && review_open) {
         state.desktop_fraction += (1.0f - state.desktop_fraction) * (1.0f - std::exp(-14.0f * std::min(ImGui::GetIO().DeltaTime, 0.05f)));
         if (state.desktop_fraction > 0.996f) state.desktop_fraction = 1.0f;
-        const float hand_space = c.pointer == PointerMode::Touch ? 14.0f * c.min_tap_target() + 80.0f * d : 610.0f * d;
-        const float max_drawer = std::max(total.x * 0.32f, total.x - hand_space);
-        const float full_width = std::min(std::clamp(total.x * 0.40f, 420.0f * d, 580.0f * d), max_drawer);
+        const float hand_space = c.pointer == PointerMode::Touch
+            ? 14.0f * c.min_tap_target() + 80.0f * d
+            : (total.x >= 1100.0f * d ? 640.0f * d : 500.0f * d);
+        const float max_drawer = std::max(total.x * 0.36f, total.x - hand_space);
+        const float target_drawer = std::clamp(total.x * 0.42f, 420.0f * d, 760.0f * d);
+        const float full_width = std::min({target_drawer, max_drawer, total.x * 0.46f});
         // Do not squeeze a readable header into a transient strip while the drawer slides open.
         drawer_w = std::clamp(full_width * state.desktop_fraction, std::min(260.0f * d, full_width), full_width);
         stage_w -= drawer_w;
