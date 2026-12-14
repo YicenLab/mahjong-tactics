@@ -1,5 +1,6 @@
 #include "ui/settings_internal.hpp"
 #include "ui/file_dialog.hpp"
+#include "ui/ui_state.hpp"
 
 #include <algorithm>
 #include <array>
@@ -281,7 +282,7 @@ void appearance_tab(AppController& app, float w) {
         checkbox("启动记忆小窗位置与尺寸", "stealth_remember_bounds", sc.remember_window_bounds, w);
         if (sc.remember_window_bounds != prev_bounds) app.save_config();
         if (action("贴靠角落小窗", w)) {
-            app.request_compact_stealth_window = true;
+            ui_state_for(app).window.compact_stealth_window = true;
         }
         field_label("提示：在摸鱼主题下按 F9 可一键最小化隐身。");
     }
@@ -378,7 +379,7 @@ void knowledge_tab(AppController& app, SettingsUiState& st, float w) {
     }
     same_line_if_fits(std::min(w, natural_button_width("打开笔记牌例校验页")), 12.0f);
     if (action("打开笔记牌例校验页", w, 38.0f)) {
-        app.settings_open = false;
+        ui_state_for(app).overlays.settings_open = false;
         app.set_scene(AppScene::TableAudit);
     }
     reference_links(app, w);

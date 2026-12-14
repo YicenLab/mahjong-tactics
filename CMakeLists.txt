@@ -115,7 +115,7 @@ add_library(mt_app STATIC
     src/app/config.cpp
     src/app/app_controller.cpp
     src/app/updater.cpp
-    src/app/updater_platform.cpp
+    src/app/updater_platform_common.cpp
 )
 target_link_libraries(mt_app PUBLIC mt_core mt_sync mt_coach nlohmann_json)
 target_compile_definitions(mt_app PUBLIC
@@ -123,8 +123,10 @@ target_compile_definitions(mt_app PUBLIC
     MT_GITHUB_REPO="YicenLab/mahjong-tactics"
 )
 if(WIN32)
+    target_sources(mt_app PRIVATE src/app/updater_win32.cpp)
     target_link_libraries(mt_app PRIVATE winhttp bcrypt)
 else()
+    target_sources(mt_app PRIVATE src/app/updater_posix.cpp)
     target_link_libraries(mt_app PRIVATE Threads::Threads)
 endif()
 

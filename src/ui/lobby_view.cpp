@@ -143,7 +143,7 @@ float draw_top_actions(AppController& app, const std::string& name, float width,
 
     ImGui::SetCursorPos(ImVec2(margin, top));
     auto p = ImGui::GetCursorScreenPos();
-    if (hit_button("##lobby_ruleset_picker", rule_w, h)) app.ruleset_picker_open = true;
+    if (hit_button("##lobby_ruleset_picker", rule_w, h)) ui_state_for(app).overlays.ruleset_picker_open = true;
     bool hov = highlighted();
     if (ImGui::IsItemHovered() && ctx.pointer == PointerMode::Mouse) {
         ImGui::SetTooltip("切换麻种与规则（当前：%s）", name.c_str());
@@ -162,7 +162,7 @@ float draw_top_actions(AppController& app, const std::string& name, float width,
     const float gear_y = stack ? top + h + 8.0f : top;
     ImGui::SetCursorPos(ImVec2(width - margin - gear_w, gear_y));
     p = ImGui::GetCursorScreenPos();
-    if (hit_button("##lobby_settings", gear_w, h)) app.settings_open = true;
+    if (hit_button("##lobby_settings", gear_w, h)) ui_state_for(app).overlays.settings_open = true;
     hov = highlighted();
     if (hov) dl->AddRectFilled(p, ImVec2(p.x + gear_w, p.y + h), color(pal.felt_hud_hover), h * 0.5f);
     const auto ink = color(hov ? pal.felt_text_main : pal.felt_text_muted);

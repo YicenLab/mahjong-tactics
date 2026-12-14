@@ -46,7 +46,7 @@ void draw_scene_header(AppController& app, const char* title, const char* short_
 
     ImGui::SetCursorPos(ImVec2(right - gear_w, y));
     pos = ImGui::GetCursorScreenPos();
-    if (accepted_tap(ImGui::InvisibleButton((std::string("##cfg_") + tag).c_str(), ImVec2(gear_w, h), ImGuiButtonFlags_EnableNav))) app.settings_open = true;
+    if (accepted_tap(ImGui::InvisibleButton((std::string("##cfg_") + tag).c_str(), ImVec2(gear_w, h), ImGuiButtonFlags_EnableNav))) ui_state_for(app).overlays.settings_open = true;
     const bool gear_hover = ImGui::IsItemHovered() && ctx.pointer == PointerMode::Mouse;
     if (gear_hover) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (ImGui::IsItemFocused()) dl->AddRect(pos, ImVec2(pos.x + gear_w, pos.y + h), ImGui::GetColorU32(p.felt_border_active), h * 0.5f);

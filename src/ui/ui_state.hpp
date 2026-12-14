@@ -82,6 +82,19 @@ struct TableUiState {
     int river = -1;
 };
 
+struct OverlayUiState {
+    bool pause_menu_open = false;
+    bool settings_open = false;
+    bool ruleset_picker_open = false;
+    int settings_tab = 0;
+    AppScene last_scene = AppScene::HomeLobby;
+};
+
+struct WindowRequestState {
+    bool hide_window = false;
+    bool compact_stealth_window = false;
+};
+
 struct UiState {
     const AppController* owner = nullptr;
     ImGuiContext* context = nullptr;
@@ -92,7 +105,16 @@ struct UiState {
     DojoUiState dojo;
     SettingsUiState settings;
     TableUiState table;
+    OverlayUiState overlays;
+    WindowRequestState window;
 };
+
+inline void sync_overlay_scene(OverlayUiState& overlays, AppScene scene) {
+    if (overlays.last_scene != scene) {
+        overlays.pause_menu_open = false;
+        overlays.last_scene = scene;
+    }
+}
 
 inline UiState& ui_state_for(const AppController& app) {
     static UiState s;

@@ -132,7 +132,6 @@ void AppController::switch_ruleset(const std::string& ruleset_id) {
 
 void AppController::set_scene(AppScene s) {
     scene_ = s;
-    pause_menu_open = false;
     if (s == AppScene::TableAudit) {
         run_table_audit();
     }
@@ -157,7 +156,6 @@ void AppController::start_drill(DrillMode mode, PhaseFilter phase_filter, bool f
     puzzle_failed_only_queue_ = false;
     current_scenario_.curated_puzzle_id.clear();
     scene_ = AppScene::MatchTable;
-    pause_menu_open = false;
     next_puzzle();
 }
 
@@ -238,7 +236,6 @@ void AppController::start_puzzle_level(const std::string& puzzle_id, bool failed
     active_drill_mode_ = DrillMode::KoujueChaidada;
     puzzle_failed_only_queue_ = failed_only_queue;
     scene_ = AppScene::MatchTable;
-    pause_menu_open = false;
 }
 
 void AppController::load_custom_scenario(TableScenario scenario, bool auto_reveal) {

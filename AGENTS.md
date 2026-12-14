@@ -46,9 +46,11 @@ Win32 / DirectX 11 / SDL2 / OpenGL3 / 系统弹窗 / HTTP 传输 / 进程替换�
 - src/ui/main_linux.cpp：Linux（Ubuntu/Debian GNOME）SDL2 + OpenGL3 窗口循环与 HiDPI 后端初始化。
 - src/ui/file_dialog.cpp：原生目录选择弹窗封装（Windows IFileOpenDialog、macOS osascript、Linux zenity）。
 - src/coach/ai_coach.cpp：HTTP SSE 流式客户端传输。
-- src/app/updater_platform.cpp：跨平台更新下载、SHA-256 校验与脱离子进程覆盖重启适配。
+- src/app/updater_platform_common.cpp：跨平台更新目录可写性与 HTTPS URL 安全校验公共逻辑。
+- src/app/updater_win32.cpp：Windows 平台 WinHTTP 下载、BCrypt SHA-256 校验与 PowerShell 脱离覆盖重启适配。
+- src/app/updater_posix.cpp：Linux（及非 Windows 回退桩）更新下载、SHA-256 校验与脱离子进程覆盖重启适配。
 
-其余全部 UI 文件（app_frame.hpp、lobby_view.cpp、puzzle_bank_view.cpp、table_view.cpp、coach_drawer.cpp、memory_dojo_view.cpp、beginner_course_view.cpp、settings_overlay.cpp、tools_views.cpp、tile_renderer.cpp、theme.cpp）必须保持纯 Dear ImGui + mt_app，以便无缝链接进无头测试目标 mt_ui_tests。新增被测试覆盖的 UI 源文件时，须同步加入 CMakeLists.txt 的 mahjong_tactics 与 mt_ui_tests 目标中。
+其余全部 UI 文件（app_frame.hpp、ui_state.hpp、ui_widgets.hpp、lobby_view.cpp、puzzle_bank_view.cpp、table_view.cpp、table_layout.cpp、table_situation.cpp、table_drills.cpp、coach_drawer.cpp、memory_dojo_view.cpp、beginner_course_view.cpp、beginner_course_blocks.cpp、settings_overlay.cpp、settings_tabs.cpp、tools_views.cpp、tile_renderer.cpp、theme.cpp、theme_fonts.cpp、theme_icons.cpp）必须保持纯 Dear ImGui + mt_app，以便无缝链接进无头测试目标 mt_ui_tests。新增被测试覆盖的 UI 源文件时，须同步加入 CMakeLists.txt 的 MT_UI_COMMON_SOURCES 列表中，使 mahjong_tactics 与 mt_ui_tests 自动共享。
 
 ## 三、领域、规则集与只读数据约束
 

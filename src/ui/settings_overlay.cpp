@@ -114,7 +114,7 @@ void save_settings(AppController& app, const SettingsUiState& st) {
     app.save_config();
     app.reload_knowledge_base();
     app.reload_puzzle_bank();
-    app.settings_open = false;
+    ui_state_for(app).overlays.settings_open = false;
 }
 
 float wrap_height(ImFont* f, const char* value, float width) {
@@ -200,23 +200,24 @@ void draw_game_pause_menu(AppController& app) {
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accent_hover);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accent_active);
     ImGui::PushStyleColor(ImGuiCol_Text, pal.accent_ink);
+    auto& ov = ui_state_for(app).overlays;
     if (action(ctx.show_shortcuts() ? "继续训练 (ESC)###resume_training" : "继续训练###resume_training", bw, bh, true))
-        app.pause_menu_open = false;
+        ov.pause_menu_open = false;
     ImGui::PopStyleColor(4);
     const char* settings = natural_button_width("系统设置（规则 / 外观 / 知识库 / AI）") <= bw
                          ? "系统设置（规则 / 外观 / 知识库 / AI）###pause_settings" : "系统设置###pause_settings";
     if (action(settings, bw, bh, true)) {
-        app.pause_menu_open = false;
-        app.settings_open = true;
+        ov.pause_menu_open = false;
+        ov.settings_open = true;
     }
     if (action("笔记牌例校验", bw, bh, true)) {
-        app.pause_menu_open = false;
+        ov.pause_menu_open = false;
         app.set_scene(AppScene::TableAudit);
     }
     ImGui::PushStyleColor(ImGuiCol_Button, pal.sem_danger_bg);
     ImGui::PushStyleColor(ImGuiCol_Text, pal.sem_danger);
     if (action("返回主大厅", bw, bh, true)) {
-        app.pause_menu_open = false;
+        ov.pause_menu_open = false;
         app.set_scene(AppScene::HomeLobby);
     }
     ImGui::PopStyleColor(2);
@@ -290,17 +291,18 @@ void settings_navigation(AppController& app, bool top_tabs, float rail_w, float 
     ImGui::BeginChild(top_tabs ? "##settings_tabs" : "##settings_rail", ImVec2(nav_w, nav_h), ImGuiChildFlags_None,
                       ImGuiWindowFlags_None);
     ImGui::PopStyleColor();
+    auto& ov = ui_state_for(app).overlays;
     const float available_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
     for (int i = 0; i < static_cast<int>(kTabCount); ++i) {
         const auto idx = static_cast<std::size_t>(i);
         ImGui::SetCursorPos(top_tabs ? tab_pos[idx] : ImVec2(pad, pad + static_cast<float>(i) * (h + gap)));
-        const bool active = app.settings_tab == i;
+        const bool active = ov.settings_tab == i;
         ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.card_hover : ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.card_bg);
         ImGui::PushStyleColor(ImGuiCol_Text, active ? pal.accent_primary : pal.ink_secondary);
         const auto id = std::string(labels[idx]) + "###settings_tab_" + std::to_string(i);
         const float bw = top_tabs ? tab_widths[idx] : std::max(1.0f, available_w - 2.0f * pad);
-        if (action(id.c_str(), bw, h, true)) app.settings_tab = i;
+        if (action(id.c_str(), bw, h, true)) ov.settings_tab = i;
         ImGui::PopStyleColor(3);
     }
     ImGui::EndChild();
@@ -311,7 +313,9 @@ void settings_navigation(AppController& app, bool top_tabs, float rail_w, float 
 }
 
 void draw_game_settings_overlay(AppController& app) {
-    auto& st = ui_state_for(app).settings;
+    auto& ui = ui_state_for(app);
+    auto& st = ui.settings;
+    const auto& ov = ui.overlays;
     const auto& ctx = LayoutContext::current();
     begin_overlay("##settings_overlay");
     const bool appearing = ImGui::IsWindowAppearing();
@@ -330,18 +334,18 @@ void draw_game_settings_overlay(AppController& app) {
     const float pad = std::min((top_tabs ? 16.0f : 28.0f) * d, w * 0.08f);
     const auto header = measure_header("系统设置", "保存并关闭", w, pad);
     if (shell_header(header, "系统设置", "保存并关闭", w, pad)) save_settings(app, st);
-    const int previous_tab = app.settings_tab;
+    const int previous_tab = ov.settings_tab;
     ImVec2 body_pos, body_size;
     settings_navigation(app, top_tabs, rail_w, w, h, header.bottom, body_pos, body_size);
     ImGui::SetCursorPos(body_pos);
-    if (appearing || previous_tab != app.settings_tab) ImGui::SetNextWindowScroll(ImVec2(0, 0));
+    if (appearing || previous_tab != ov.settings_tab) ImGui::SetNextWindowScroll(ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, top_tabs ? 14.0f * d : 24.0f * d));
     ImGui::BeginChild("##settings_content", body_size, ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     const float form_w = std::max(1.0f, std::floor(ImGui::GetContentRegionAvail().x));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(1.0f, form_w - 2.0f));
     push_touch_padding();
-    switch (app.settings_tab) {
+    switch (ov.settings_tab) {
         case 0: settings_detail::appearance_tab(app, form_w); break;
         case 1: settings_detail::knowledge_tab(app, st, form_w); break;
         case 2: settings_detail::ai_tab(app, st, form_w); break;
@@ -442,7 +446,9 @@ bool draw_rule(const RulesetCatalogItem& item, const RuleCard& m, float w, float
 constexpr const char* kRuleFooter = "提示：各规则共享通用牌效与听牌计算；新增规则后会在此显示。";
 
 void draw_ruleset_picker_overlay(AppController& app) {
-    auto& st = ui_state_for(app).settings;
+    auto& ui = ui_state_for(app);
+    auto& st = ui.settings;
+    auto& ov = ui.overlays;
     const auto& ctx = LayoutContext::current();
     begin_overlay("##ruleset_picker_overlay");
     const bool appearing = ImGui::IsWindowAppearing();
@@ -465,7 +471,7 @@ void draw_ruleset_picker_overlay(AppController& app) {
         h = std::max(1.0f, std::min(safe.y - 48.0f * d, body_top + natural.height + wrap_height(sf, kRuleFooter, inner) + 56.0f * d));
     }
     begin_shell("##ruleset_picker_shell", ImVec2(w, h));
-    if (shell_header(header, "选择麻种与规则", "关闭", w, pad)) app.ruleset_picker_open = false;
+    if (shell_header(header, "选择麻种与规则", "关闭", w, pad)) ov.ruleset_picker_open = false;
     ImGui::SetCursorPos(ImVec2(pad, header.bottom));
     ImGui::PushTextWrapPos(pad + inner);
     text(sub, sf, st.ruleset_picker_notice.empty() ? palette().ink_secondary : palette().accent_primary);
@@ -487,7 +493,7 @@ void draw_ruleset_picker_overlay(AppController& app) {
         if (draw_rule(item, grid.cards[i], grid.sw, rh)) {
             if (item.implemented) {
                 app.switch_ruleset(item.id);
-                app.ruleset_picker_open = false;
+                ov.ruleset_picker_open = false;
             } else st.ruleset_picker_notice = "「" + item.short_name + "」即将支持，暂时不能切换。";
         }
         if (col == cols - 1 || i + 1 == catalog.size()) y += rh + grid.gap;
@@ -504,16 +510,18 @@ void draw_ruleset_picker_overlay(AppController& app) {
         const auto& io = ImGui::GetIO();
         const auto p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
         const auto outside = [&](ImVec2 p) { return p.x < p0.x || p.y < p0.y || p.x >= p1.x || p.y >= p1.y; };
-        if (outside(io.MouseClickedPos[0]) && outside(io.MousePos)) app.ruleset_picker_open = false;
+        if (outside(io.MouseClickedPos[0]) && outside(io.MousePos)) ov.ruleset_picker_open = false;
     }
     ImGui::End();
 }
 } // namespace
 
 void render_pause_and_settings_overlays(AppController& app) {
-    if (app.settings_open) draw_game_settings_overlay(app);
-    else if (app.ruleset_picker_open) draw_ruleset_picker_overlay(app);
-    else if (app.pause_menu_open) draw_game_pause_menu(app);
+    auto& ov = ui_state_for(app).overlays;
+    sync_overlay_scene(ov, app.scene());
+    if (ov.settings_open) draw_game_settings_overlay(app);
+    else if (ov.ruleset_picker_open) draw_ruleset_picker_overlay(app);
+    else if (ov.pause_menu_open) draw_game_pause_menu(app);
 }
 
 } // namespace mt::ui

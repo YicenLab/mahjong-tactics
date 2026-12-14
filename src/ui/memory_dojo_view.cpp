@@ -416,7 +416,8 @@ void render_flashcards_pane(AppController& app, float card_w, float scale) {
             ImGui::Dummy(ImVec2(0, 22.0f));
 
             // Keyboard shortcuts when in dojo
-            if (!app.settings_open && !app.pause_menu_open && !app.ruleset_picker_open) {
+            const auto& ov = ui_state_for(app).overlays;
+            if (!ov.settings_open && !ov.pause_menu_open && !ov.ruleset_picker_open) {
                 if (!dojo.card_flipped && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
                     dojo.card_flipped = true;
                 } else if (dojo.card_flipped) {
@@ -576,7 +577,7 @@ void render_memory_dojo_view(AppController& app) {
     ImGui::SetCursorPos(ImVec2(settings_x, header_y));
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        if (accepted_tap(ImGui::InvisibleButton("##dojo_cfg", gear))) app.settings_open = true;
+        if (accepted_tap(ImGui::InvisibleButton("##dojo_cfg", gear))) ui_state_for(app).overlays.settings_open = true;
         const bool hov = ImGui::IsItemHovered();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         draw_icon_gear(dl, ImVec2(p.x + gear.x * 0.5f, p.y + gear.y * 0.5f), 7.5f,

@@ -7,6 +7,7 @@
 #include "ui/theme.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/tile_renderer.hpp"
+#include "ui/ui_state.hpp"
 #include "ui/ui_widgets.hpp"
 
 #include <algorithm>
@@ -385,7 +386,8 @@ void draw_quiz(AppController& app,
 
             ImGui::Dummy(ImVec2(0.0f, gap * 1.6f));
 
-            const bool shortcuts_allowed = !app.settings_open && !app.pause_menu_open && !app.ruleset_picker_open;
+            const auto& ov = ui_state_for(app).overlays;
+            const bool shortcuts_allowed = !ov.settings_open && !ov.pause_menu_open && !ov.ruleset_picker_open;
 
             if (g_guide.quiz.revealed()) {
                 ImGui::Separator();

@@ -68,7 +68,7 @@ float table_header(AppController& app, TableUiState& state, float width, float p
     const float gear_x = width - pad - gear;
     ImGui::SetCursorPos({gear_x, top});
     pos = ImGui::GetCursorScreenPos();
-    if (accepted_tap(ImGui::InvisibleButton("##hud_menu", {gear, ph}, ImGuiButtonFlags_EnableNav))) app.pause_menu_open = true;
+    if (accepted_tap(ImGui::InvisibleButton("##hud_menu", {gear, ph}, ImGuiButtonFlags_EnableNav))) ui_state_for(app).overlays.pause_menu_open = true;
     const bool gear_hot = ImGui::IsItemHovered() || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused());
     if (gear_hot) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -364,8 +364,9 @@ void render_table_view(AppController& app) {
         if (ImGui::BeginChild("##table_stage", {std::max(1.0f, stage_w), std::max(1.0f, stage_h)})) {
             state.over_stage_content = false;
             render_stage(app, state, stage_w, stage_h, classic, reduced, revealed && (split || !review_open), action, river);
+            const auto& ov = ui_state_for(app).overlays;
             const bool can_close = review_open && !split && app.scene() == AppScene::MatchTable &&
-                !app.settings_open && !app.ruleset_picker_open && !app.pause_menu_open;
+                !ov.settings_open && !ov.ruleset_picker_open && !ov.pause_menu_open;
             const float overlay_left = ImGui::GetWindowPos().x + (layout == ReviewLayout::SideOverlay ? total.x - overlay_w : total.x);
             dismiss_review_from_table(state, can_close, overlay_left);
         }

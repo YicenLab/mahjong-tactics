@@ -10,6 +10,7 @@
 #include "ui/theme.hpp"
 #include "ui/tools_views.hpp"
 #include "ui/touch_scroll.hpp"
+#include "ui/ui_state.hpp"
 
 #include <imgui.h>
 
@@ -35,41 +36,44 @@ inline std::vector<std::filesystem::path> collect_kb_scan_dirs(const AppControll
 }
 
 inline void handle_global_shortcuts(AppController& app) {
+    auto& ui = ui_state_for(app);
+    auto& ov = ui.overlays;
+    sync_overlay_scene(ov, app.scene());
     // A focused list or river dialog handles its own keys, not the table behind it.
     if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return;
     // Do not hijack typing inside text inputs
     if (ImGui::GetIO().WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            app.settings_open = false;
-            app.ruleset_picker_open = false;
-            app.pause_menu_open = false;
+            ov.settings_open = false;
+            ov.ruleset_picker_open = false;
+            ov.pause_menu_open = false;
         }
         return;
     }
 
     if (mt::ui::palette().stealth_mode && ImGui::IsKeyPressed(ImGuiKey_F9)) {
-        app.request_hide_window = true;
+        ui.window.hide_window = true;
         return;
     }
 
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        if (app.settings_open) {
-            app.settings_open = false;
-        } else if (app.ruleset_picker_open) {
-            app.ruleset_picker_open = false;
-        } else if (app.pause_menu_open) {
-            app.pause_menu_open = false;
+        if (ov.settings_open) {
+            ov.settings_open = false;
+        } else if (ov.ruleset_picker_open) {
+            ov.ruleset_picker_open = false;
+        } else if (ov.pause_menu_open) {
+            ov.pause_menu_open = false;
         } else if (close_table_review(app)) {
             return;
         } else if (app.scene() != AppScene::HomeLobby) {
-            app.pause_menu_open = true;
+            ov.pause_menu_open = true;
         } else {
-            app.settings_open = true;
+            ov.settings_open = true;
         }
         return;
     }
 
-    if (app.settings_open || app.ruleset_picker_open || app.pause_menu_open) return;
+    if (ov.settings_open || ov.ruleset_picker_open || ov.pause_menu_open) return;
 
     if (app.scene() == AppScene::MatchTable) {
         if (app.has_revealed()) {

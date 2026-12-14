@@ -414,12 +414,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             done = true;
         }
 
-        if (app.request_hide_window) {
-            app.request_hide_window = false;
+        auto& win_req = mt::ui::ui_state_for(app).window;
+        if (win_req.hide_window) {
+            win_req.hide_window = false;
             ::ShowWindow(hwnd, SW_MINIMIZE);
         }
-        if (app.request_compact_stealth_window) {
-            app.request_compact_stealth_window = false;
+        if (win_req.compact_stealth_window) {
+            win_req.compact_stealth_window = false;
             if (::IsZoomed(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
             app.config().stealth.window_w = 540;
             app.config().stealth.window_h = 720;

@@ -10,6 +10,7 @@
 #include "ui/theme.hpp"
 #include "ui/tools_views.hpp"
 #include "ui/touch_scroll.hpp"
+#include "ui/ui_state.hpp"
 
 #include <imgui_internal.h>
 
@@ -195,7 +196,8 @@ public:
     template<typename Fn> void run(const char* name, Fn fn) {
         phase(name);
         // A broken scene must not hide coverage of the other independent matrix cells.
-        app.settings_open = app.ruleset_picker_open = app.pause_menu_open = false;
+        auto& ov = ui::ui_state_for(app).overlays;
+        ov.settings_open = ov.ruleset_picker_open = ov.pause_menu_open = false;
         button(false);
         move({-12.0f, -12.0f});
         try { fn(); } catch (const std::exception& e) { failures_.try_emplace(e.what(), ""); }
@@ -405,7 +407,8 @@ void lobby(Screen& s) {
 void settings(Screen& s) {
     s.app.set_scene(AppScene::HomeLobby); s.settle();
     s.click("##lobby_settings");
-    s.require(s.app.settings_open, "lobby settings action did not open overlay");
+    const auto& ov = ui::ui_state_for(s.app).overlays;
+    s.require(ov.settings_open, "lobby settings action did not open overlay");
     s.inspect("##settings_content");
     auto* tabs = s.find_window("##settings_tabs");
     if (s.view.kind != ViewportClass::ExpandedDesktop) s.require(tabs != nullptr, "compact settings omitted top tabs");
@@ -417,7 +420,7 @@ void settings(Screen& s) {
         const auto key = "###settings_tab_" + std::to_string(t);
         touch_box(s, key, tab_window);
         s.click(key, tab_window);
-        s.require(s.app.settings_tab == t, "tab press did not switch form");
+        s.require(ov.settings_tab == t, "tab press did not switch form");
         s.inspect("##settings_content");
         s.item(evidence[t], "##settings_content"); // Different, real form content in each tab.
         if (t == 0) {
@@ -437,18 +440,19 @@ void settings(Screen& s) {
         }
     }
     s.click("保存并关闭", "##settings_shell");
-    s.require(!s.app.settings_open, "settings could not be closed");
+    s.require(!ov.settings_open, "settings could not be closed");
 }
 
 void rules(Screen& s) {
     s.app.set_scene(AppScene::HomeLobby); s.settle();
     s.click("##lobby_ruleset_picker");
-    s.require(s.app.ruleset_picker_open, "rules entry did not open picker");
+    const auto& ov = ui::ui_state_for(s.app).overlays;
+    s.require(ov.ruleset_picker_open, "rules entry did not open picker");
     s.inspect("##ruleset_options");
     const auto first = s.item("##rs_card_sichuan"), second = s.item("##rs_card_general");
     if (s.phone()) s.expect(second.rect.Min.y >= first.rect.Max.y, "phone rules cards not in single column");
     s.click("##rs_card_general", "##ruleset_options");
-    s.require(!s.app.ruleset_picker_open && s.app.active_ruleset()->id() == "general", "tapping a rule did not switch and dismiss");
+    s.require(!ov.ruleset_picker_open && s.app.active_ruleset()->id() == "general", "tapping a rule did not switch and dismiss");
     s.click("##lobby_ruleset_picker"); s.settle(); s.click("##rs_card_sichuan", "##ruleset_options");
     s.require(s.app.active_ruleset()->id() == "sichuan", "could not return to Sichuan rules");
 }
@@ -723,9 +727,10 @@ void rivers_and_pause(Screen& s) {
     s.inspect("##table_stage");
     touch_box(s, "##hud_back"); touch_box(s, "##hud_menu");
     s.click("##hud_menu", "##table_stage");
-    s.require(s.app.pause_menu_open, "table menu did not pause");
+    const auto& ov = ui::ui_state_for(s.app).overlays;
+    s.require(ov.pause_menu_open, "table menu did not pause");
     s.inspect("##pause_card"); s.click("###resume_training", "##pause_card");
-    s.require(!s.app.pause_menu_open && !s.app.has_revealed(), "resume changed current round");
+    s.require(!ov.pause_menu_open && !s.app.has_revealed(), "resume changed current round");
     if (s.touch()) {
         s.phase("MatchTable/river history");
         const auto& river = s.app.current_scenario().opponents[0].discards;
@@ -1037,7 +1042,7 @@ MT_TEST(stealth_theme_layout_and_tiles_without_overflow) {
                 s.app.set_scene(AppScene::HomeLobby);
                 s.settle();
                 s.click("##lobby_settings");
-                s.require(s.app.settings_open, "settings did not open in stealth theme");
+                s.require(ui::ui_state_for(s.app).overlays.settings_open, "settings did not open in stealth theme");
                 s.inspect("##settings_content");
                 s.item("##stealth_window_title", "##settings_content");
             });

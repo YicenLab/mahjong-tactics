@@ -268,12 +268,13 @@ int main(int argc, char** argv) {
                 done = true;
             }
 
-            if (app.request_hide_window) {
-                app.request_hide_window = false;
+            auto& win_req = mt::ui::ui_state_for(app).window;
+            if (win_req.hide_window) {
+                win_req.hide_window = false;
                 SDL_MinimizeWindow(window);
             }
-            if (app.request_compact_stealth_window) {
-                app.request_compact_stealth_window = false;
+            if (win_req.compact_stealth_window) {
+                win_req.compact_stealth_window = false;
                 SDL_RestoreWindow(window);
                 SDL_Rect cur_usable = usable;
                 const int disp_idx = SDL_GetWindowDisplayIndex(window);

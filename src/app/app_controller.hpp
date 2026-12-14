@@ -55,12 +55,6 @@ public:
     // Scene navigation
     AppScene scene() const { return scene_; }
     void set_scene(AppScene s);
-    bool pause_menu_open = false;
-    bool settings_open = false;
-    bool ruleset_picker_open = false;
-    int settings_tab = 0;
-    bool request_hide_window = false;
-    bool request_compact_stealth_window = false;
 
     // Training actions
     void start_drill(DrillMode mode, PhaseFilter phase_filter = PhaseFilter::Any, bool force_threat = false);

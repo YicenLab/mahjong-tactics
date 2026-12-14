@@ -156,7 +156,7 @@ void render_puzzle_bank_view(AppController& app) {
         const float gear_x = win_size.x - pad_x - tap;
         ImGui::SetCursorPos(ImVec2(gear_x, 16.0f));
         const auto gp = ImGui::GetCursorScreenPos();
-        if (accepted_tap(ImGui::InvisibleButton("##puzzle_settings", {tap, tap}))) app.settings_open = true;
+        if (accepted_tap(ImGui::InvisibleButton("##puzzle_settings", {tap, tap}))) ui_state_for(app).overlays.settings_open = true;
         draw_icon_gear(dl, {gp.x + tap * 0.5f, gp.y + tap * 0.5f}, 7.5f,
                        ImGui::ColorConvertFloat4ToU32(pal.ink_secondary));
 
