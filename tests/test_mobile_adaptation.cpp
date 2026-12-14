@@ -411,8 +411,8 @@ void settings(Screen& s) {
     if (s.view.kind != ViewportClass::ExpandedDesktop) s.require(tabs != nullptr, "compact settings omitted top tabs");
     if (s.view.kind == ViewportClass::ExpandedDesktop) s.require(s.find_window("##settings_rail") != nullptr, "expanded settings omitted side rail");
     const auto tab_window = tabs ? "##settings_tabs" : "##settings_rail";
-    const std::array<const char*, 4> evidence{"##ui_scale_slider", "###mount_mode_0", "##ai_base_url", "##sync_server_url"};
-    for (int t = 0; t < 4; ++t) {
+    const std::array<const char*, 5> evidence{"##ui_scale_slider", "###mount_mode_0", "##ai_base_url", "##sync_server_url", "###check_updates_btn"};
+    for (int t = 0; t < 5; ++t) {
         s.phase("Settings/tab " + std::to_string(t));
         const auto key = "###settings_tab_" + std::to_string(t);
         touch_box(s, key, tab_window);

@@ -223,23 +223,24 @@ void draw_game_pause_menu(AppController& app) {
     ImGui::End();
 }
 
-constexpr std::array<const char*, 4> kTabs{"玩法与外观", "知识库与笔记", "AI 深度教练", "记忆与同步"};
-constexpr std::array<const char*, 4> kShortTabs{"外观", "笔记", "教练", "同步"};
+constexpr std::array<const char*, 5> kTabs{"玩法与外观", "知识库与笔记", "AI 深度教练", "记忆与同步", "关于与更新"};
+constexpr std::array<const char*, 5> kShortTabs{"外观", "笔记", "教练", "同步", "关于"};
 
-// Return the body rectangle. The tab strip is independently horizontally scrollable
-// when even the compact labels cannot fit, never the form itself.
+// Return the body rectangle. On compact viewports, top tabs wrap into rows if
+// needed so they never overflow horizontally.
 void settings_navigation(AppController& app, bool top_tabs, float rail_w, float panel_w, float panel_h,
                          float header_h, ImVec2& body_pos, ImVec2& body_size) {
     const auto& ctx = LayoutContext::current();
     const auto& pal = palette();
     ImGui::PushFont(font_or_default(top_tabs ? fonts().small : fonts().body));
+    constexpr std::size_t kTabCount = kTabs.size();
     const float gap = (top_tabs ? 4.0f : 10.0f) * ctx.density;
     const float pad = (top_tabs ? 8.0f : 14.0f) * ctx.density;
     const float h = action_height(46.0f * ctx.density);
-    std::array<float, 4> widths{};
+    std::array<float, kTabCount> widths{};
     auto measure_tabs = [&](const auto& labels) {
-        float total = 2.0f * pad + 3.0f * gap;
-        for (int i = 0; i < 4; ++i) {
+        float total = 2.0f * pad + static_cast<float>(kTabCount - 1) * gap;
+        for (std::size_t i = 0; i < kTabCount; ++i) {
             widths[i] = std::ceil(natural_button_width(labels[i]));
             total += widths[i];
         }
@@ -247,33 +248,62 @@ void settings_navigation(AppController& app, bool top_tabs, float rail_w, float 
     };
     const bool use_short = top_tabs && measure_tabs(kTabs) > panel_w;
     const auto& labels = use_short ? kShortTabs : kTabs;
-    const float total = measure_tabs(labels);
-    const bool overflow = top_tabs && total > panel_w;
+    float total = measure_tabs(labels);
+    bool pushed_tight_pad = false;
+    if (use_short && total > panel_w) {
+        const float tight_x = std::min(ImGui::GetStyle().FramePadding.x, 6.0f * ctx.density);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(tight_x, ImGui::GetStyle().FramePadding.y));
+        pushed_tight_pad = true;
+        total = measure_tabs(labels);
+    }
+
+    const bool wrapped_rows = top_tabs && total > panel_w;
+    std::array<ImVec2, kTabCount> tab_pos{};
+    std::array<float, kTabCount> tab_widths{};
+    int rows = 1;
+    if (top_tabs) {
+        const float max_tab_w = std::max(1.0f, panel_w - 2.0f * pad);
+        const float extra = !wrapped_rows ? std::floor((panel_w - total) / static_cast<float>(kTabCount)) : 0.0f;
+        float x = pad;
+        float y = pad;
+        for (std::size_t i = 0; i < kTabCount; ++i) {
+            const float bw = std::min(max_tab_w, widths[i] + extra);
+            if (wrapped_rows && x > pad && x + bw > panel_w - pad) {
+                ++rows;
+                x = pad;
+                y += h + gap;
+            }
+            tab_pos[i] = ImVec2(x, y);
+            tab_widths[i] = bw;
+            x += bw + gap;
+        }
+    }
+
     const float available_h = std::max(1.0f, panel_h - header_h);
-    const float nav_h = top_tabs ? std::min(available_h, h + 2.0f * pad + (overflow ? ImGui::GetStyle().ScrollbarSize : 0.0f)) : available_h;
+    const float nav_h = top_tabs
+                            ? std::min(available_h, static_cast<float>(rows) * h + static_cast<float>(rows - 1) * gap + 2.0f * pad)
+                            : available_h;
     const float nav_w = top_tabs ? panel_w : rail_w;
     ImGui::SetCursorPos(ImVec2(0.0f, header_h));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.rail_bg);
-    if (top_tabs) ImGui::SetNextWindowContentSize(ImVec2(overflow ? total : 0.0f, 0.0f));
     ImGui::BeginChild(top_tabs ? "##settings_tabs" : "##settings_rail", ImVec2(nav_w, nav_h), ImGuiChildFlags_None,
-                      top_tabs ? ImGuiWindowFlags_HorizontalScrollbar : ImGuiWindowFlags_None);
+                      ImGuiWindowFlags_None);
     ImGui::PopStyleColor();
     const float available_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-    float x = pad;
-    const float extra = top_tabs && !overflow ? std::floor((panel_w - total) * 0.25f) : 0.0f;
-    for (int i = 0; i < 4; ++i) {
-        ImGui::SetCursorPos(ImVec2(x, top_tabs ? pad : pad + i * (h + gap)));
+    for (int i = 0; i < static_cast<int>(kTabCount); ++i) {
+        const auto idx = static_cast<std::size_t>(i);
+        ImGui::SetCursorPos(top_tabs ? tab_pos[idx] : ImVec2(pad, pad + static_cast<float>(i) * (h + gap)));
         const bool active = app.settings_tab == i;
         ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.card_hover : ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.card_bg);
         ImGui::PushStyleColor(ImGuiCol_Text, active ? pal.accent_primary : pal.ink_secondary);
-        const auto id = std::string(labels[i]) + "###settings_tab_" + std::to_string(i);
-        const float bw = top_tabs ? widths[i] + extra : std::max(1.0f, available_w - 2.0f * pad);
+        const auto id = std::string(labels[idx]) + "###settings_tab_" + std::to_string(i);
+        const float bw = top_tabs ? tab_widths[idx] : std::max(1.0f, available_w - 2.0f * pad);
         if (action(id.c_str(), bw, h, true)) app.settings_tab = i;
         ImGui::PopStyleColor(3);
-        if (top_tabs) x += bw + gap;
     }
     ImGui::EndChild();
+    if (pushed_tight_pad) ImGui::PopStyleVar();
     ImGui::PopFont();
     body_pos = ImVec2(top_tabs ? 0.0f : rail_w, top_tabs ? header_h + nav_h : header_h);
     body_size = ImVec2(std::max(1.0f, panel_w - body_pos.x), std::max(1.0f, panel_h - body_pos.y));
@@ -715,10 +745,9 @@ void sync_tab(AppController& app, float w) {
         if (ok) app.deck_repo().save();
         app.set_toast(ok ? "备份导入成功" : "导入失败，请确认文件存在且格式正确");
     }
+}
 
-    ImGui::Dummy(ImVec2(0, 16));
-    ImGui::Separator();
-    ImGui::Dummy(ImVec2(0, 12));
+void about_update_tab(AppController& app, float w) {
     heading("版本与自动更新");
     ImGui::Spacing();
     const auto upd = app.updater().snapshot();
@@ -837,6 +866,7 @@ void draw_game_settings_overlay(AppController& app) {
         case 1: knowledge_tab(app, form_w); break;
         case 2: ai_tab(app, form_w); break;
         case 3: sync_tab(app, form_w); break;
+        case 4: about_update_tab(app, form_w); break;
         default: break;
     }
     if (!app.last_toast().empty()) {
