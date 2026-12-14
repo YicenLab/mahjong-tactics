@@ -72,6 +72,7 @@ bool VisiblePool::is_wall_protected(TileId t, const Hand& self_hand) const {
     int r = tile_rank(t);
     auto vis_count = [&](int rank) {
         TileId q = make_tile(s, rank);
+        if (!is_valid_tile(q)) return 0;
         return static_cast<int>(self_hand.counts[q]) + static_cast<int>(extra_visible[q]);
     };
     // 1/2 protected by 3-wall (or 2-wall for 1); 8/9 protected by 7-wall (or 8-wall for 9)
