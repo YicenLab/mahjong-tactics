@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -140,6 +141,22 @@ public:
         const auto data = AppConfig::utf8_to_path(MT_SOURCE_DIR) / "data";
         std::filesystem::create_directories(scratch_.root / "data/puzzles");
         std::filesystem::copy_file(data / "puzzles/chaidada_puzzles.json", scratch_.root / "data/puzzles/chaidada_puzzles.json");
+        std::filesystem::create_directories(scratch_.root / "userdata/puzzles");
+        {
+            std::ofstream ofs(scratch_.root / "userdata/puzzles/chaidada_puzzles.json", std::ios::binary);
+            ofs << "{\n  \"version\": 1,\n  \"puzzles\": [\n";
+            for (int i = 1; i <= 48; ++i) {
+                ofs << "    {\"id\":\"fixture_" << i << "\",\"source_id\":" << i
+                    << ",\"scope\":\"common\",\"void_suit\":\"tiao\","
+                       "\"hand\":\"123m 456m 789m 23p 55p 8p\","
+                       "\"focus_options\":[\"8p\",\"2p\",\"3p\",\"5p\"],"
+                       "\"best_tiles\":[\"8p\"],\"shanten_after\":0,"
+                       "\"category\":\"听牌示例\",\"topic_tag\":\"听牌选叫\","
+                       "\"explanation\":\"切8筒听14筒两面\"}"
+                    << (i < 48 ? ",\n" : "\n");
+            }
+            ofs << "  ]\n}\n";
+        }
         app.config().knowledge.personal_builtin_dir = data / "personal_kb";
         app.config().knowledge.general_builtin_dir = data / "builtin_kb";
         app.config().knowledge.enable_personal_live_override = false;

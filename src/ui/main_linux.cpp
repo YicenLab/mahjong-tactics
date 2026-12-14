@@ -54,7 +54,7 @@ bool detect_linux_dark_mode() {
 
 std::string effective_window_title(const mt::AppConfig& cfg) {
     if (cfg.theme_id == "stealth") {
-        return cfg.stealth.window_title.empty() ? std::string("Workspace Notes") : cfg.stealth.window_title;
+        return cfg.stealth.window_title.empty() ? std::string("mahjong-tactics") : cfg.stealth.window_title;
     }
     return "雀理破局 · 牌效精算与博弈进阶";
 }
@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
                 const bool active = window_focused || window_hovered || !sc.auto_dim_on_unfocus;
                 target_opacity = active
                                      ? std::clamp(sc.active_opacity, 0.35f, 1.0f)
-                                     : std::min(std::clamp(sc.unfocused_opacity, 0.10f, 0.95f),
+                                     : std::min(std::clamp(sc.unfocused_opacity, 0.0f, 0.95f),
                                                 std::clamp(sc.active_opacity, 0.35f, 1.0f));
             }
             const float dt = std::min(io.DeltaTime, 0.05f);
@@ -308,7 +308,8 @@ int main(int argc, char** argv) {
             } else {
                 current_opacity = target_opacity;
             }
-            if (std::abs(current_opacity - applied_opacity) > 0.005f) {
+            if (std::abs(current_opacity - applied_opacity) > 0.005f ||
+                (current_opacity == target_opacity && current_opacity != applied_opacity)) {
                 SDL_SetWindowOpacity(window, current_opacity);
                 applied_opacity = current_opacity;
             }

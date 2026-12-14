@@ -160,6 +160,16 @@ int parse_first_int(const std::string& s) {
     try { return std::stoi(digits); } catch (...) { return -1; }
 }
 
+bool dir_has_markdown_files(const std::filesystem::path& dir) {
+    std::error_code ec;
+    if (dir.empty() || !std::filesystem::is_directory(dir, ec)) return false;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (ec) break;
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".md") return true;
+    }
+    return false;
+}
+
 } // namespace
 
 void KnowledgeBase::reload(const KbConfig& cfg, const std::string& active_ruleset_id) {
@@ -168,11 +178,9 @@ void KnowledgeBase::reload(const KbConfig& cfg, const std::string& active_rulese
     loaded_files_.clear();
     diag_ = KbLoadDiagnostics{};
 
-    // Tier 1 / Tier 2: Personal KB (external live folder if enabled & distinct from builtin, else bundled snapshot)
+    // Tier 1 / Tier 2: Personal KB (external live folder if enabled, non-empty & distinct from builtin, else bundled snapshot)
     std::error_code ec;
-    bool live_exists = cfg.enable_personal_live_override && !cfg.personal_live_dir.empty() &&
-                       std::filesystem::exists(cfg.personal_live_dir, ec) &&
-                       std::filesystem::is_directory(cfg.personal_live_dir, ec);
+    bool live_exists = cfg.enable_personal_live_override && dir_has_markdown_files(cfg.personal_live_dir);
     bool same_as_builtin = false;
     if (live_exists && !cfg.personal_builtin_dir.empty() &&
         std::filesystem::exists(cfg.personal_builtin_dir, ec)) {

@@ -368,7 +368,7 @@ MT_TEST(stealth_config_roundtrip_and_defaults) {
         MT_ASSERT(def.stealth.unfocused_opacity > 0.1f && def.stealth.unfocused_opacity < 0.5f);
         MT_ASSERT(def.stealth.auto_dim_on_unfocus);
         MT_ASSERT(def.stealth.remember_window_bounds);
-        MT_ASSERT_EQ(def.stealth.window_title, std::string("Workspace Notes"));
+        MT_ASSERT_EQ(def.stealth.window_title, std::string("mahjong-tactics"));
     }
 
     const fs::path cfg_file = tmp_dir / "config.json";
@@ -415,7 +415,31 @@ MT_TEST(stealth_config_roundtrip_and_defaults) {
         AppConfig legacy = AppConfig::make_default(tmp_dir);
         MT_ASSERT(legacy.load_from_file(legacy_file));
         MT_ASSERT_EQ(static_cast<int>(legacy.stealth.tone_mode), static_cast<int>(StealthToneMode::Auto));
-        MT_ASSERT_EQ(legacy.stealth.window_title, std::string("Workspace Notes"));
+        MT_ASSERT_EQ(legacy.stealth.window_title, std::string("mahjong-tactics"));
+    }
+
+    // 0% unfocused opacity is allowed and negative values clamp to 0.0f
+    const fs::path zero_file = tmp_dir / "zero_opacity.json";
+    {
+        AppConfig cfg = AppConfig::make_default(tmp_dir);
+        cfg.theme_id = "stealth";
+        cfg.stealth.unfocused_opacity = 0.0f;
+        MT_ASSERT(cfg.save_to_file(zero_file));
+    }
+    {
+        AppConfig loaded = AppConfig::make_default(tmp_dir);
+        MT_ASSERT(loaded.load_from_file(zero_file));
+        MT_ASSERT(std::abs(loaded.stealth.unfocused_opacity - 0.0f) < 0.0001f);
+    }
+    const fs::path neg_file = tmp_dir / "neg_opacity.json";
+    {
+        std::ofstream ofs(neg_file, std::ios::binary);
+        ofs << R"({"stealth":{"unfocused_opacity":-0.15}})";
+    }
+    {
+        AppConfig loaded = AppConfig::make_default(tmp_dir);
+        MT_ASSERT(loaded.load_from_file(neg_file));
+        MT_ASSERT(std::abs(loaded.stealth.unfocused_opacity - 0.0f) < 0.0001f);
     }
 
     fs::remove_all(tmp_dir, ec);

@@ -49,6 +49,7 @@ public:
     void initialize();
     void save_config() const;
     void reload_knowledge_base();
+    void reload_puzzle_bank();
     void switch_ruleset(const std::string& ruleset_id);
 
     // Scene navigation

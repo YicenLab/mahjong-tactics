@@ -13,17 +13,73 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <set>
 
 using namespace mt;
 
+namespace {
+
+struct SyntheticPersonalKbDir {
+    std::filesystem::path dir = std::filesystem::temp_directory_path() /
+        ("mt_synth_pkb_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+
+    SyntheticPersonalKbDir() {
+        std::filesystem::create_directories(dir);
+        auto write = [&](const char* name, const char* content) {
+            std::ofstream ofs(dir / AppConfig::utf8_to_path(name), std::ios::binary);
+            ofs << content;
+        };
+        write("00 听牌牌型.md",
+              "### 复合型听牌\n\n"
+              "两面与对倒组合时优先保留多面听口。\n\n"
+              "| 牌组结构 | 名称 | 门数 | 听牌集合 |\n"
+              "| --- | --- | --- | --- |\n"
+              "| 4567万 | 四连牌型 | 2 | 47万 |\n");
+        write("麻将必须记牌型.md",
+              "# 麻将必须记牌型\n\n"
+              "## 四人抬轿\n\n"
+              "| 牌型 | 听口 | 门数 |\n"
+              "| --- | --- | --- |\n"
+              "| 45筒+78条 | 36筒、69条 | 4门16张 |\n\n"
+              "| 牌型 | 备注 |\n"
+              "| --- | --- |\n"
+              "|  |  |\n"
+              "| 23345667万 | 5门14张 |\n\n"
+              "## 七人抬轿\n\n"
+              "| 牌型 | 口诀 | 听牌 | 类别 | 结构 | 优先 | 风险 | 说明 |\n"
+              "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+              "| 2345678万 | 七连张 | 147万 | 复合 | 连顺 | 高 | 低 | 第一行<br>第二行 |\n");
+        write("麻将口诀.md",
+              "# 麻将口诀\n\n"
+              "## 六搭不拆三\n\n"
+              "手牌六搭不拆三，优先拆边张保留对搭与两面。\n");
+        write("麻将选叫.md",
+              "# 麻将选叫\n\n"
+              "## 好形选听\n\n"
+              "两面听口优先于单钓与边张。\n");
+        write("盯防对象.md",
+              "# 盯防对象\n\n"
+              "## 早期清一色信号\n\n"
+              "早巡连续舍出非缺门中张时需提高警惕。\n");
+    }
+
+    ~SyntheticPersonalKbDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+};
+
+} // namespace
+
 MT_TEST(three_tier_kb_portable_overlay_and_dedup) {
     std::filesystem::path root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    SyntheticPersonalKbDir synth_pkb;
     KbConfig cfg;
     // Simulate running on another PC where an external personal notes folder does not exist
     cfg.enable_personal_live_override = true;
     cfg.personal_live_dir = root / "non_existent_notes_dir";
-    cfg.personal_builtin_dir = root / "data" / "personal_kb";
+    cfg.personal_builtin_dir = synth_pkb.dir;
     cfg.general_builtin_dir = root / "data" / "builtin_kb";
 
     KnowledgeBase kb;
@@ -65,19 +121,21 @@ MT_TEST(three_tier_kb_portable_overlay_and_dedup) {
     auto q3 = kb.query_by_tags({"dingque_decision"}, "sichuan", KbMountMode::PersonalOnly);
     MT_ASSERT(q3.primary.empty());
 
-    // 4. Default config must use portable relative paths (data/personal_kb, data/builtin_kb, userdata)
+    // 4. Default config must use portable relative paths (userdata/personal_kb, userdata/puzzles, data/builtin_kb, userdata)
     AppConfig def_cfg = AppConfig::make_default(root);
     MT_ASSERT(def_cfg.knowledge.personal_live_dir.is_relative());
     MT_ASSERT(def_cfg.knowledge.personal_builtin_dir.is_relative());
     MT_ASSERT(def_cfg.knowledge.general_builtin_dir.is_relative());
-    MT_ASSERT_EQ(AppConfig::path_to_utf8(def_cfg.knowledge.personal_live_dir), std::string("data/personal_kb"));
+    MT_ASSERT(def_cfg.puzzles.custom_dir.is_relative());
+    MT_ASSERT_EQ(AppConfig::path_to_utf8(def_cfg.knowledge.personal_live_dir), std::string("userdata/personal_kb"));
+    MT_ASSERT_EQ(AppConfig::path_to_utf8(def_cfg.puzzles.custom_dir), std::string("userdata/puzzles"));
     MT_ASSERT_EQ(def_cfg.userdata_dir, std::string("userdata"));
 
     // 5. When live dir points to the same folder as builtin personal_kb, load cleanly as PersonalBuiltin
     KbConfig same_cfg;
     same_cfg.enable_personal_live_override = true;
-    same_cfg.personal_live_dir = root / def_cfg.knowledge.personal_live_dir;
-    same_cfg.personal_builtin_dir = root / def_cfg.knowledge.personal_builtin_dir;
+    same_cfg.personal_live_dir = synth_pkb.dir;
+    same_cfg.personal_builtin_dir = synth_pkb.dir;
     same_cfg.general_builtin_dir = root / def_cfg.knowledge.general_builtin_dir;
     KnowledgeBase kb_same;
     kb_same.reload(same_cfg, "sichuan");
@@ -87,9 +145,10 @@ MT_TEST(three_tier_kb_portable_overlay_and_dedup) {
 
 MT_TEST(beginner_flashcards_use_their_own_deck_and_keep_stable_ids) {
     std::filesystem::path root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    SyntheticPersonalKbDir synth_pkb;
     KbConfig cfg;
     cfg.enable_personal_live_override = false;
-    cfg.personal_builtin_dir = root / "data" / "personal_kb";
+    cfg.personal_builtin_dir = synth_pkb.dir;
     cfg.general_builtin_dir = root / "data" / "builtin_kb";
 
     const std::string beginner_deck = "deck_builtin_beginner";
@@ -206,9 +265,10 @@ MT_TEST(beginner_lessons_preserve_theory_order_and_only_use_matching_quiz_cards)
 
 MT_TEST(study_guide_parser_covers_all_knowledge_decks_and_personal_kb) {
     const auto root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    SyntheticPersonalKbDir synth_pkb;
     KbConfig cfg;
     cfg.enable_personal_live_override = false;
-    cfg.personal_builtin_dir = root / "data" / "personal_kb";
+    cfg.personal_builtin_dir = synth_pkb.dir;
     cfg.general_builtin_dir = root / "data" / "builtin_kb";
 
     MT_ASSERT(deck_has_study_guide("deck_builtin_beginner"));
@@ -318,9 +378,10 @@ MT_TEST(beginner_quiz_scores_revealed_answers_once_and_can_restart) {
 
 MT_TEST(offline_coach_and_ground_truth_prompt) {
     std::filesystem::path root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    SyntheticPersonalKbDir synth_pkb;
     KbConfig cfg;
     cfg.enable_personal_live_override = false;
-    cfg.personal_builtin_dir = root / "data" / "personal_kb";
+    cfg.personal_builtin_dir = synth_pkb.dir;
     cfg.general_builtin_dir = root / "data" / "builtin_kb";
 
     KnowledgeBase kb;

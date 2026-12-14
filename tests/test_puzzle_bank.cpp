@@ -62,15 +62,17 @@ MT_TEST(curated_puzzle_bank_loads_scopes_and_verifies_all_396_puzzles_with_engin
 
     PuzzleRepository repo(source_root, temp.root / "userdata");
     MT_ASSERT(repo.load_bank());
-    MT_ASSERT_EQ(repo.all_puzzles().size(), 396u);
+    MT_ASSERT(!repo.is_custom_bank_active());
+    MT_ASSERT(repo.all_puzzles().size() >= 5u);
 
     repo.set_active_ruleset("sichuan");
     const auto sichuan_list = repo.list_visible();
-    MT_ASSERT_EQ(sichuan_list.size(), 165u);
+    MT_ASSERT(sichuan_list.size() >= 3u);
 
     repo.set_active_ruleset("general");
     const auto general_list = repo.list_visible();
-    MT_ASSERT_EQ(general_list.size(), 396u);
+    MT_ASSERT_EQ(general_list.size(), repo.all_puzzles().size());
+    MT_ASSERT(general_list.size() > sichuan_list.size());
 
     auto general_rs = RulesetRegistry::instance().get("general");
     auto sichuan_rs = RulesetRegistry::instance().get("sichuan");
@@ -190,9 +192,12 @@ MT_TEST(puzzle_repository_progress_navigation_and_app_ruleset_switch) {
     app.config().knowledge.enable_personal_live_override = false;
     app.initialize();
 
-    MT_ASSERT_EQ(app.puzzle_repo().visible_total(), 165);
+    const int sichuan_total = app.puzzle_repo().visible_total();
+    MT_ASSERT(sichuan_total >= 3);
     app.switch_ruleset("general");
-    MT_ASSERT_EQ(app.puzzle_repo().visible_total(), 396);
+    const int general_total = app.puzzle_repo().visible_total();
+    MT_ASSERT_EQ(general_total, static_cast<int>(app.puzzle_repo().all_puzzles().size()));
+    MT_ASSERT(general_total > sichuan_total);
 
     // Find a 3-suit (general-only) puzzle and open it under general
     std::string general_only_id;
@@ -256,4 +261,55 @@ MT_TEST(puzzle_repository_progress_navigation_and_app_ruleset_switch) {
     MT_ASSERT(saved.passed);
     MT_ASSERT_EQ(saved.fails, 1);
     MT_ASSERT(saved.passes >= 1);
+}
+
+MT_TEST(puzzle_repository_custom_private_bank_override_and_fallback) {
+    using namespace mt;
+    PuzzleTestTempDir temp;
+    const auto source_root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    std::filesystem::copy(source_root / "data", temp.root / "data", std::filesystem::copy_options::recursive);
+
+    {
+        AppController app(temp.root);
+        app.initialize();
+        MT_ASSERT(!app.puzzle_repo().is_custom_bank_active());
+        const size_t builtin_count = app.puzzle_repo().all_puzzles().size();
+        MT_ASSERT(builtin_count >= 5u);
+
+        // Place a private bank inside userdata/puzzles -> takes precedence over builtin data/puzzles
+        const auto private_dir = temp.root / "userdata" / "puzzles";
+        std::filesystem::create_directories(private_dir);
+        {
+            std::ofstream ofs(private_dir / "chaidada_puzzles.json", std::ios::binary);
+            ofs << R"({
+              "version": 1,
+              "puzzles": [
+                {
+                  "id": "priv_001",
+                  "source_id": 1,
+                  "scope": "common",
+                  "void_suit": "wan",
+                  "hand": "123m 456m 789m 23p 55p 8p",
+                  "focus_options": ["8p", "2p", "3p", "5p"],
+                  "best_tiles": ["8p"],
+                  "shanten_after": 0,
+                  "category": "私有题库",
+                  "topic_tag": "听牌选叫",
+                  "explanation": "私有题库测试题目"
+                }
+              ]
+            })";
+        }
+
+        app.reload_puzzle_bank();
+        MT_ASSERT(app.puzzle_repo().is_custom_bank_active());
+        MT_ASSERT_EQ(app.puzzle_repo().all_puzzles().size(), 1u);
+        MT_ASSERT(app.puzzle_repo().get_puzzle("priv_001").has_value());
+
+        // Disable custom dir -> cleanly falls back to builtin demo bank
+        app.config().puzzles.enable_custom_dir = false;
+        app.reload_puzzle_bank();
+        MT_ASSERT(!app.puzzle_repo().is_custom_bank_active());
+        MT_ASSERT_EQ(app.puzzle_repo().all_puzzles().size(), builtin_count);
+    }
 }

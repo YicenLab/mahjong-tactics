@@ -26,6 +26,10 @@ inline std::vector<std::filesystem::path> collect_kb_scan_dirs(const AppControll
     if (kc.enable_personal_live_override && !kc.personal_live_dir.empty()) {
         dirs.push_back(app.resolve_path(kc.personal_live_dir));
     }
+    const auto& pc = app.config().puzzles;
+    if (pc.enable_custom_dir && !pc.custom_dir.empty()) {
+        dirs.push_back(app.resolve_path(pc.custom_dir));
+    }
     dirs.push_back(app.resolve_path("data/puzzles"));
     return dirs;
 }

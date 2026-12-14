@@ -64,6 +64,10 @@ class PuzzleRepository {
 public:
     PuzzleRepository(std::filesystem::path app_root, std::filesystem::path userdata_dir);
 
+    void set_custom_bank_dir(std::filesystem::path dir);
+    bool is_custom_bank_active() const { return custom_bank_active_; }
+    const std::filesystem::path& loaded_bank_path() const { return loaded_bank_path_; }
+
     bool load_bank();
     bool load_progress();
     bool save_progress() const;
@@ -89,10 +93,14 @@ public:
 
 private:
     static bool visible_in_ruleset(const CuratedPuzzle& p, const std::string& ruleset_id);
+    bool load_bank_from_file(const std::filesystem::path& bank_path);
     std::optional<CuratedPuzzle> step_puzzle(const std::string& current_id, int delta, bool failed_only) const;
 
     std::filesystem::path app_root_;
     std::filesystem::path userdata_dir_;
+    std::filesystem::path custom_bank_dir_;
+    std::filesystem::path loaded_bank_path_;
+    bool custom_bank_active_ = false;
     std::string active_ruleset_id_ = "sichuan";
 
     std::vector<CuratedPuzzle> puzzles_;

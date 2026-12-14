@@ -35,7 +35,7 @@ void AppController::initialize() {
     deck_repo_ = std::make_unique<LocalJsonDeckRepository>(ud);
     deck_repo_->load();
     puzzle_repo_ = std::make_unique<PuzzleRepository>(app_root_, ud);
-    puzzle_repo_->load_bank();
+    reload_puzzle_bank();
     puzzle_repo_->load_progress();
     sync_client_ = std::make_unique<HttpSyncClientStub>(config_.sync);
 
@@ -72,6 +72,26 @@ void AppController::reload_knowledge_base() {
     last_toast_ = std::string("知识库已加载：雀理手札(") + (d.personal_live_active ? "本机实时" : "内置快照") +
                   " " + std::to_string(d.personal_entry_count) + "条) + 通用进阶(" +
                   std::to_string(d.general_entry_count) + "条)";
+}
+
+void AppController::reload_puzzle_bank() {
+    if (!puzzle_repo_) return;
+    std::filesystem::path custom_dir;
+    if (config_.puzzles.enable_custom_dir && !config_.puzzles.custom_dir.empty()) {
+        custom_dir = resolve_path(config_.puzzles.custom_dir);
+    }
+    puzzle_repo_->set_custom_bank_dir(std::move(custom_dir));
+    puzzle_repo_->load_bank();
+
+    const std::string active_id = active_ruleset_ ? active_ruleset_->id() : "sichuan";
+    puzzle_repo_->set_active_ruleset(active_id);
+    ++kb_generation_;
+
+    if (is_curated_puzzle_active() && !puzzle_repo_->get_puzzle(current_scenario_.curated_puzzle_id).has_value()) {
+        current_scenario_ = TableScenario{};
+        reset_round_interaction_state();
+        if (scene_ == AppScene::MatchTable) scene_ = AppScene::PuzzleBank;
+    }
 }
 
 void AppController::seed_flashcards_if_missing() {
@@ -179,7 +199,7 @@ void AppController::start_puzzle_level(const std::string& puzzle_id, bool failed
     if (!puzzle_id.empty()) target = puzzle_repo_->get_puzzle(puzzle_id);
     if (!target.has_value()) target = puzzle_repo_->first_recommended_puzzle(failed_only_queue);
     if (!target.has_value()) {
-        last_toast_ = "题库暂无可用关卡，请检查 data/puzzles/chaidada_puzzles.json";
+        last_toast_ = "题库暂无可用关卡，请检查题库目录或 data/puzzles/chaidada_puzzles.json";
         return;
     }
 

@@ -36,11 +36,16 @@ struct StealthConfig {
     float unfocused_opacity = 0.28f;
     bool auto_dim_on_unfocus = true;
     bool remember_window_bounds = true;
-    std::string window_title = "Workspace Notes";
+    std::string window_title = "mahjong-tactics";
     int window_x = -1;
     int window_y = -1;
     int window_w = 540;
     int window_h = 720;
+};
+
+struct PuzzleConfig {
+    bool enable_custom_dir = true;
+    std::filesystem::path custom_dir = "userdata/puzzles";
 };
 
 struct AppConfig {
@@ -54,6 +59,7 @@ struct AppConfig {
     float ui_scale = 1.0f;
 
     KbConfig knowledge;
+    PuzzleConfig puzzles;
     AiConfig ai;
     SyncEndpointConfig sync;
     UpdateConfig update;

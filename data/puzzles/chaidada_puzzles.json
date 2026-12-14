@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "bank_id": "public_demo_5",
+  "name": "牌理演示示例 5 题",
+  "count": 5,
+  "puzzles": [
+    {
+      "id": "demo_001",
+      "source_id": 1,
+      "scope": "common",
+      "void_suit": "wan",
+      "hand": "123p 567p 23p 67s 88s 1s 9s",
+      "focus_options": [
+        "1s",
+        "9s",
+        "2p",
+        "6s"
+      ],
+      "best_tiles": [
+        "1s"
+      ],
+      "shanten_after": 1,
+      "category": "拆搭示例",
+      "topic_tag": "孤立牌取舍",
+      "explanation": "手牌已有两组顺子与两组两面搭子，1条为无联络孤张，9条可与8条形成多面衔接。优先切出1条，保留23筒与67条双两面进张。"
+    },
+    {
+      "id": "demo_002",
+      "source_id": 2,
+      "scope": "common",
+      "void_suit": "tiao",
+      "hand": "123m 456m 789m 23p 55p 8p",
+      "focus_options": [
+        "8p",
+        "2p",
+        "3p",
+        "5p"
+      ],
+      "best_tiles": [
+        "8p"
+      ],
+      "shanten_after": 0,
+      "category": "听牌示例",
+      "topic_tag": "听牌选叫",
+      "explanation": "万子三面子齐全，5筒对子作将，切出孤张8筒直接听14筒两面好叫，优于单钓或边张听牌。"
+    },
+    {
+      "id": "demo_003",
+      "source_id": 3,
+      "scope": "common",
+      "void_suit": "tong",
+      "hand": "123m 56m 89m 234s 56s 88s",
+      "focus_options": [
+        "9m",
+        "8m",
+        "5m",
+        "5s"
+      ],
+      "best_tiles": [
+        "9m"
+      ],
+      "shanten_after": 1,
+      "category": "拆搭示例",
+      "topic_tag": "六搭留五搭",
+      "explanation": "手牌六搭齐备，需拆掉最弱的89万边张搭子。先切9万可保留8万的摸对与改良空间，留56万与56条双两面。"
+    },
+    {
+      "id": "demo_004",
+      "source_id": 4,
+      "scope": "general",
+      "void_suit": "",
+      "hand": "234m 56m 234p 67p 89s 55s",
+      "focus_options": [
+        "9s",
+        "8s",
+        "5m",
+        "6p"
+      ],
+      "best_tiles": [
+        "9s"
+      ],
+      "shanten_after": 1,
+      "category": "拆搭示例",
+      "topic_tag": "边张与两面取舍",
+      "explanation": "三门无缺手牌同样遵守六搭留五搭原则：保留56万与67筒两面搭子，先切9条拆弱边张，进张面最宽。"
+    },
+    {
+      "id": "demo_005",
+      "source_id": 5,
+      "scope": "general",
+      "void_suit": "",
+      "hand": "123m 456p 789s 34m 66p 9m",
+      "focus_options": [
+        "9m",
+        "3m",
+        "4m",
+        "6p"
+      ],
+      "best_tiles": [
+        "9m"
+      ],
+      "shanten_after": 0,
+      "category": "听牌示例",
+      "topic_tag": "三色听牌选叫",
+      "explanation": "三色顺子各成一组，6筒作将，直接切出孤张9万即可稳定听25万两面。"
+    }
+  ]
+}

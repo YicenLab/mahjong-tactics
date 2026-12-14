@@ -65,10 +65,10 @@ StealthTileStyle stealth_tile_style_from_str(const std::string& s) {
 
 void clamp_stealth_config(StealthConfig& sc) {
     sc.active_opacity = std::clamp(sc.active_opacity, 0.35f, 1.0f);
-    sc.unfocused_opacity = std::clamp(sc.unfocused_opacity, 0.10f, 0.95f);
+    sc.unfocused_opacity = std::clamp(sc.unfocused_opacity, 0.0f, 0.95f);
     sc.window_w = std::clamp(sc.window_w, 360, 1600);
     sc.window_h = std::clamp(sc.window_h, 480, 1200);
-    if (sc.window_title.empty()) sc.window_title = "Workspace Notes";
+    if (sc.window_title.empty()) sc.window_title = "mahjong-tactics";
 }
 
 } // namespace
@@ -82,9 +82,12 @@ AppConfig AppConfig::make_default(const std::filesystem::path& /*base_dir*/) {
 
     cfg.knowledge.mount_mode = KbMountMode::PersonalFirstWithBuiltin;
     cfg.knowledge.enable_personal_live_override = true;
-    cfg.knowledge.personal_live_dir = utf8_to_path("data/personal_kb");
+    cfg.knowledge.personal_live_dir = utf8_to_path("userdata/personal_kb");
     cfg.knowledge.personal_builtin_dir = utf8_to_path("data/personal_kb");
     cfg.knowledge.general_builtin_dir = utf8_to_path("data/builtin_kb");
+
+    cfg.puzzles.enable_custom_dir = true;
+    cfg.puzzles.custom_dir = utf8_to_path("userdata/puzzles");
 
     cfg.ai.base_url = "https://api.deepseek.com/v1";
     cfg.ai.model = "deepseek-chat";
@@ -121,6 +124,11 @@ bool AppConfig::load_from_file(const std::filesystem::path& file) {
         if (k.contains("personal_live_dir")) knowledge.personal_live_dir = utf8_to_path(k["personal_live_dir"].get<std::string>());
         if (k.contains("personal_builtin_dir")) knowledge.personal_builtin_dir = utf8_to_path(k["personal_builtin_dir"].get<std::string>());
         if (k.contains("general_builtin_dir")) knowledge.general_builtin_dir = utf8_to_path(k["general_builtin_dir"].get<std::string>());
+    }
+    if (j.contains("puzzles") && j["puzzles"].is_object()) {
+        const auto& pz = j["puzzles"];
+        puzzles.enable_custom_dir = pz.value("enable_custom_dir", puzzles.enable_custom_dir);
+        if (pz.contains("custom_dir")) puzzles.custom_dir = utf8_to_path(pz["custom_dir"].get<std::string>());
     }
     if (j.contains("ai") && j["ai"].is_object()) {
         const auto& a = j["ai"];
@@ -177,6 +185,10 @@ bool AppConfig::save_to_file(const std::filesystem::path& file) const {
         {"personal_live_dir", path_to_utf8(knowledge.personal_live_dir)},
         {"personal_builtin_dir", path_to_utf8(knowledge.personal_builtin_dir)},
         {"general_builtin_dir", path_to_utf8(knowledge.general_builtin_dir)}
+    };
+    j["puzzles"] = json{
+        {"enable_custom_dir", puzzles.enable_custom_dir},
+        {"custom_dir", path_to_utf8(puzzles.custom_dir)}
     };
     j["ai"] = json{
         {"base_url", ai.base_url},

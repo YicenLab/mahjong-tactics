@@ -92,11 +92,14 @@ void PuzzleRepository::set_active_ruleset(const std::string& ruleset_id) {
     active_ruleset_id_ = ruleset_id.empty() ? "sichuan" : ruleset_id;
 }
 
-bool PuzzleRepository::load_bank() {
+void PuzzleRepository::set_custom_bank_dir(std::filesystem::path dir) {
+    custom_bank_dir_ = std::move(dir);
+}
+
+bool PuzzleRepository::load_bank_from_file(const std::filesystem::path& bank_path) {
     puzzles_.clear();
     by_id_.clear();
 
-    const std::filesystem::path bank_path = app_root_ / "data" / "puzzles" / "chaidada_puzzles.json";
     std::ifstream ifs(bank_path, std::ios::binary);
     if (!ifs.is_open()) return false;
 
@@ -128,6 +131,54 @@ bool PuzzleRepository::load_bank() {
         puzzles_.push_back(std::move(p));
     }
     return !puzzles_.empty();
+}
+
+bool PuzzleRepository::load_bank() {
+    puzzles_.clear();
+    by_id_.clear();
+    custom_bank_active_ = false;
+    loaded_bank_path_.clear();
+
+    std::error_code ec;
+    if (!custom_bank_dir_.empty() && std::filesystem::exists(custom_bank_dir_, ec)) {
+        if (std::filesystem::is_regular_file(custom_bank_dir_, ec) && custom_bank_dir_.extension() == ".json") {
+            if (load_bank_from_file(custom_bank_dir_)) {
+                custom_bank_active_ = true;
+                loaded_bank_path_ = custom_bank_dir_;
+                return true;
+            }
+        } else if (std::filesystem::is_directory(custom_bank_dir_, ec)) {
+            const std::filesystem::path preferred = custom_bank_dir_ / "chaidada_puzzles.json";
+            if (std::filesystem::is_regular_file(preferred, ec) && load_bank_from_file(preferred)) {
+                custom_bank_active_ = true;
+                loaded_bank_path_ = preferred;
+                return true;
+            }
+            std::vector<std::filesystem::path> jsons;
+            for (const auto& entry : std::filesystem::directory_iterator(custom_bank_dir_, ec)) {
+                if (ec) break;
+                if (entry.is_regular_file(ec) && entry.path().extension() == ".json") {
+                    jsons.push_back(entry.path());
+                }
+            }
+            std::sort(jsons.begin(), jsons.end());
+            for (const auto& candidate : jsons) {
+                if (load_bank_from_file(candidate)) {
+                    custom_bank_active_ = true;
+                    loaded_bank_path_ = candidate;
+                    return true;
+                }
+            }
+        }
+    }
+
+    const std::filesystem::path builtin_path = app_root_ / "data" / "puzzles" / "chaidada_puzzles.json";
+    if (load_bank_from_file(builtin_path)) {
+        custom_bank_active_ = false;
+        loaded_bank_path_ = builtin_path;
+        return true;
+    }
+    return false;
 }
 
 bool PuzzleRepository::load_progress() {

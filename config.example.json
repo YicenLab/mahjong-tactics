@@ -7,9 +7,13 @@
   "knowledge": {
     "mount_mode": "personal_first_with_builtin",
     "enable_personal_live_override": true,
-    "personal_live_dir": "data/personal_kb",
+    "personal_live_dir": "userdata/personal_kb",
     "personal_builtin_dir": "data/personal_kb",
     "general_builtin_dir": "data/builtin_kb"
+  },
+  "puzzles": {
+    "enable_custom_dir": true,
+    "custom_dir": "userdata/puzzles"
   },
   "ai": {
     "base_url": "https://api.deepseek.com/v1",
@@ -34,7 +38,7 @@
     "unfocused_opacity": 0.28,
     "auto_dim_on_unfocus": true,
     "remember_window_bounds": true,
-    "window_title": "Workspace Notes",
+    "window_title": "mahjong-tactics",
     "window_x": -1,
     "window_y": -1,
     "window_w": 540,

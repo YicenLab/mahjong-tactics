@@ -7,7 +7,9 @@
 #include "core/sichuan_ruleset.hpp"
 #include "core/ukeire.hpp"
 
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 
 using namespace mt;
@@ -75,9 +77,23 @@ MT_TEST(shape_classifier_six_blocks_keep_three) {
 
 MT_TEST(builtin_kb_tables_must_be_100_percent_mathematically_exact) {
     std::filesystem::path root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    const auto tmp_personal = std::filesystem::temp_directory_path() /
+        ("mt_notes_audit_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(tmp_personal);
+    {
+        std::ofstream ofs(tmp_personal / AppConfig::utf8_to_path("麻将必须记牌型.md"), std::ios::binary);
+        ofs << "# 麻将必须记牌型\n\n"
+               "## 四人抬轿\n\n"
+               "| 牌组结构 | 名称 | 进牌集合 | 进张门数 | 机会数 |\n"
+               "| --- | --- | --- | --- | --- |\n"
+               "| 45筒+78条 | 双面搭+双面搭 | 3456筒+6789条 | 8 | 28 |\n"
+               "| 23345667万 | 双大肚 | 134568万 | 6 | 18 |\n"
+               "| 11234556万 | 边肚+大肚 | 147+5万 | 4 | 11 |\n";
+    }
+
     KbConfig cfg;
     cfg.enable_personal_live_override = false;
-    cfg.personal_builtin_dir = root / "data" / "personal_kb";
+    cfg.personal_builtin_dir = tmp_personal;
     cfg.general_builtin_dir = root / "data" / "builtin_kb";
 
     KnowledgeBase kb;
@@ -109,11 +125,14 @@ MT_TEST(builtin_kb_tables_must_be_100_percent_mathematically_exact) {
             if (row.raw_hand_expr == "11234556万" && row.status == TableAuditStatus::Match) matched_biandu_dadu = true;
         }
     }
-    // Verify all 11 builtin rows + all personal tables parsed cleanly without column-shift bugs
+    // Verify all 11 builtin rows + synthetic personal table rows parsed cleanly without column-shift bugs
     MT_ASSERT(builtin_checked >= 11);
-    MT_ASSERT(personal_checked >= 25);
+    MT_ASSERT_EQ(personal_checked, 3);
     MT_ASSERT_EQ(personal_skipped, 0);
     MT_ASSERT(matched_siren);
     MT_ASSERT(matched_shuangdadu);
     MT_ASSERT(matched_biandu_dadu);
+
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_personal, ec);
 }

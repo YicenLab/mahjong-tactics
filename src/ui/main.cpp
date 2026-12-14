@@ -189,7 +189,7 @@ RECT compute_stealth_window_rect(const mt::StealthConfig& sc, bool use_saved, HW
 std::wstring effective_window_title(const mt::AppConfig& cfg) {
     if (cfg.theme_id == "stealth") {
         std::wstring title = utf8_to_wide(cfg.stealth.window_title);
-        return title.empty() ? std::wstring(L"Workspace Notes") : title;
+        return title.empty() ? std::wstring(L"mahjong-tactics") : title;
     }
     return L"雀理破局 · 牌效精算与博弈进阶";
 }
@@ -283,9 +283,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         nullptr, nullptr, wc.hInstance, nullptr);
 
     float current_opacity = start_stealth ? std::clamp(app.config().stealth.active_opacity, 0.35f, 1.0f) : 1.0f;
-    BYTE applied_alpha_byte = static_cast<BYTE>(std::clamp(std::lround(current_opacity * 255.0f), 25L, 255L));
+    int applied_alpha_byte = static_cast<int>(std::clamp(std::lround(current_opacity * 255.0f), 0L, 255L));
     if (start_stealth) {
-        ::SetLayeredWindowAttributes(hwnd, 0, applied_alpha_byte, LWA_ALPHA);
+        ::SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(applied_alpha_byte), LWA_ALPHA);
     }
 
     // Enable Windows 10/11 dark/light immersive title bar matching theme before showing window
@@ -445,7 +445,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         if (is_stealth) {
             if ((ex_style & WS_EX_LAYERED) == 0) {
                 ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED);
-                applied_alpha_byte = 0; // Force SetLayeredWindowAttributes sync on entry
+                applied_alpha_byte = -1; // Force SetLayeredWindowAttributes sync on entry
             }
             POINT pt{};
             RECT wr{};
@@ -454,7 +454,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             const bool active = g_window_focused || cursor_inside || !sc.auto_dim_on_unfocus;
             const float target_opacity = active
                                              ? std::clamp(sc.active_opacity, 0.35f, 1.0f)
-                                             : std::min(std::clamp(sc.unfocused_opacity, 0.10f, 0.95f),
+                                             : std::min(std::clamp(sc.unfocused_opacity, 0.0f, 0.95f),
                                                         std::clamp(sc.active_opacity, 0.35f, 1.0f));
             const float dt = std::min(io.DeltaTime, 0.05f);
             const float diff = target_opacity - current_opacity;
@@ -464,9 +464,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             } else {
                 current_opacity = target_opacity;
             }
-            const BYTE alpha_byte = static_cast<BYTE>(std::clamp(std::lround(current_opacity * 255.0f), 25L, 255L));
+            const int alpha_byte = static_cast<int>(std::clamp(std::lround(current_opacity * 255.0f), 0L, 255L));
             if (alpha_byte != applied_alpha_byte) {
-                ::SetLayeredWindowAttributes(hwnd, 0, alpha_byte, LWA_ALPHA);
+                ::SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(alpha_byte), LWA_ALPHA);
                 applied_alpha_byte = alpha_byte;
             }
         } else if ((ex_style & WS_EX_LAYERED) != 0) {
