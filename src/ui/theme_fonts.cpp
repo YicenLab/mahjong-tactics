@@ -145,8 +145,12 @@ FontSources system_faces() {
     return paths;
 }
 
+bool is_mobile_profile(FontProfile profile) {
+    return profile == FontProfile::Mobile4096 || profile == FontProfile::MobileRetina;
+}
+
 FontSources choose_faces(const std::filesystem::path& dir, FontProfile profile) {
-    if (profile == FontProfile::Mobile4096) {
+    if (is_mobile_profile(profile)) {
         auto bundled = bundled_faces(dir);
         return bundled.regular.empty() ? system_faces() : bundled;
     }
@@ -185,14 +189,20 @@ bool fonts_missing_glyphs_in_dirs(const std::vector<std::filesystem::path>& dirs
 }
 
 FontSources load_chinese_fonts(float total_scale, const std::vector<std::filesystem::path>& extra_scan_dirs,
-                               const std::filesystem::path& bundled_font_dir, FontProfile profile) {
+                               const std::filesystem::path& bundled_font_dir, FontProfile profile,
+                               float raster_density) {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
-    const bool mobile = profile == FontProfile::Mobile4096;
+    const bool mobile = is_mobile_profile(profile);
     // Use one capped size for native widgets and manual DrawList text, so their measurements agree.
     const float s = std::clamp(total_scale, 0.85f, mobile ? 1.45f : 2.20f);
+    // Keep logical FontSize in points while rasterizing crisp pixels for Retina displays within the 8192x4096 budget.
+    const float rd = (profile == FontProfile::MobileRetina) ? std::clamp(raster_density, 1.0f, 3.0f) : 1.0f;
+    const float text_rd = (profile == FontProfile::MobileRetina) ? std::clamp(rd, 1.0f, 2.20f / s) : 1.0f;
+    const float hi_rd = (profile == FontProfile::MobileRetina) ? rd : 1.0f;
     theme_detail::set_ui_scale(s);
-    io.Fonts->TexDesiredWidth = (!mobile && s > 1.15f) ? 8192 : 4096;
+    io.Fonts->TexDesiredWidth =
+        ((profile == FontProfile::MobileRetina && s * text_rd > 1.45f) || (!mobile && s > 1.15f)) ? 8192 : 4096;
     const FontSources paths = choose_faces(bundled_font_dir, profile);
     if (paths.regular.empty()) {
         g_fonts.body = io.Fonts->AddFontDefault();
@@ -260,16 +270,18 @@ FontSources load_chinese_fonts(float total_scale, const std::vector<std::filesys
 
     const std::string regular = path_utf8(paths.regular);
     const std::string bold = path_utf8(paths.bold);
-    const auto add = [&](const std::string& path, float base_size, const ImVector<ImWchar>& ranges) {
-        return io.Fonts->AddFontFromFileTTF(path.c_str(), std::round(base_size * s), &cfg, ranges.Data);
+    const auto add = [&](const std::string& path, float base_size, const ImVector<ImWchar>& ranges, float glyph_rd) {
+        ImFontConfig font_cfg = cfg;
+        font_cfg.RasterizerDensity = glyph_rd;
+        return io.Fonts->AddFontFromFileTTF(path.c_str(), std::round(base_size * s), &font_cfg, ranges.Data);
     };
-    g_fonts.body       = add(regular, 19.0f, s_body_ranges);
-    g_fonts.bold       = add(bold,    19.0f, s_common_ranges);
-    g_fonts.heading    = add(bold,    25.0f, s_common_ranges);
-    g_fonts.display    = add(bold,    40.0f, s_display_ranges);
-    g_fonts.small      = add(regular, 16.0f, s_common_ranges);
-    g_fonts.tile_large = add(bold,    26.0f, s_tile_ranges);
-    g_fonts.tile_mini  = add(bold,    15.0f, s_tile_ranges);
+    g_fonts.body       = add(regular, 19.0f, s_body_ranges, text_rd);
+    g_fonts.bold       = add(bold,    19.0f, s_common_ranges, text_rd);
+    g_fonts.heading    = add(bold,    25.0f, s_common_ranges, text_rd);
+    g_fonts.display    = add(bold,    40.0f, s_display_ranges, hi_rd);
+    g_fonts.small      = add(regular, 16.0f, s_common_ranges, text_rd);
+    g_fonts.tile_large = add(bold,    26.0f, s_tile_ranges, hi_rd);
+    g_fonts.tile_mini  = add(bold,    15.0f, s_tile_ranges, hi_rd);
     io.FontDefault = g_fonts.body;
     return paths;
 }

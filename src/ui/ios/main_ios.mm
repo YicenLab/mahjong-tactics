@@ -202,6 +202,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
     std::filesystem::path _assetRoot;
     std::filesystem::path _userdataRoot;
     float _appliedUserScale;
+    float _appliedRasterScale;
     bool _lastOsDark;
     bool _lastPaletteDark;
     int _activeAnimFrames;
@@ -214,6 +215,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     _mtkView = [[MTMetalView alloc] initWithFrame:CGRectZero device:device];
     _mtkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _mtkView.autoResizeDrawable = YES;
     _mtkView.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
     _mtkView.depthStencilPixelFormat = MTLPixelFormatInvalid;
     _mtkView.preferredFramesPerSecond = 60;
@@ -273,9 +275,12 @@ void uncaught_objc_exception_handler(NSException* exception) {
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
 
     _appliedUserScale = _app->config().ui_scale;
+    const CGFloat initialScale = (self.traitCollection.displayScale > 0.0) ? self.traitCollection.displayScale : 2.0;
+    _appliedRasterScale = std::clamp(static_cast<float>(initialScale), 1.0f, 3.0f);
     _lastOsDark = (self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleLight);
 
-    mt::ui::initialize_host_theme_and_fonts(*_app, _appliedUserScale, _lastOsDark, mt::ui::FontProfile::Mobile4096);
+    mt::ui::initialize_host_theme_and_fonts(
+        *_app, _appliedUserScale, _lastOsDark, mt::ui::FontProfile::MobileRetina, _appliedRasterScale);
     _lastPaletteDark = mt::ui::palette().is_dark;
     [self setNeedsStatusBarAppearanceUpdate];
 
@@ -361,6 +366,13 @@ void uncaught_objc_exception_handler(NSException* exception) {
     // Never submit Metal GPU work while backgrounded; iOS kills apps touching Metal in background.
     if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
 
+    if (view.window && view.window.windowScene && view.window.windowScene.screen) {
+        const CGFloat nativeScale = view.window.windowScene.screen.scale;
+        if (nativeScale > 0.0 && std::abs(view.contentScaleFactor - nativeScale) > 0.01) {
+            view.contentScaleFactor = nativeScale;
+        }
+    }
+
     const CGSize boundsSize = view.bounds.size;
     const CGSize drawableSize = view.drawableSize;
     if (boundsSize.width <= 0.0 || boundsSize.height <= 0.0 || drawableSize.width <= 0.0 || drawableSize.height <= 0.0) {
@@ -380,19 +392,23 @@ void uncaught_objc_exception_handler(NSException* exception) {
             }
             _lastFrameTime = now;
 
+            const float fbScale = std::clamp(static_cast<float>(drawableSize.width / boundsSize.width), 1.0f, 3.0f);
             io.DisplaySize = ImVec2(static_cast<float>(boundsSize.width), static_cast<float>(boundsSize.height));
             io.DisplayFramebufferScale = ImVec2(
                 static_cast<float>(drawableSize.width / boundsSize.width),
                 static_cast<float>(drawableSize.height / boundsSize.height));
 
-            // Mobile4096 deliberately avoids external directory scanning, so only ui_scale changes require rebuilding fonts.
-            if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f) {
+            // MobileRetina avoids external directory scanning, so ui_scale or framebuffer scale changes rebuild fonts.
+            if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f ||
+                std::abs(fbScale - _appliedRasterScale) > 0.1f) {
                 _appliedUserScale = _app->config().ui_scale;
+                _appliedRasterScale = fbScale;
                 ImGui_ImplMetal_DestroyFontsTexture();
                 mt::ui::load_chinese_fonts(_appliedUserScale,
                                            mt::ui::collect_kb_scan_dirs(*_app),
                                            _assetRoot / "data" / "fonts",
-                                           mt::ui::FontProfile::Mobile4096);
+                                           mt::ui::FontProfile::MobileRetina,
+                                           _appliedRasterScale);
                 mt::ui::apply_game_theme();
                 ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
                 mt::ui::release_cpu_font_buffers(io);

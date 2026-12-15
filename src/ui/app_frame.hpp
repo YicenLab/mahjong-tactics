@@ -115,11 +115,12 @@ inline void initialize_host_theme_and_fonts(
     const AppController& app,
     float font_scale,
     bool os_dark,
-    FontProfile profile = FontProfile::Desktop) {
+    FontProfile profile = FontProfile::Desktop,
+    float raster_density = 1.0f) {
     set_system_dark_mode(os_dark);
     apply_stealth_config(app.config().stealth);
     set_theme(app.config().theme_id);
-    load_chinese_fonts(font_scale, collect_kb_scan_dirs(app), app.app_root() / "data" / "fonts", profile);
+    load_chinese_fonts(font_scale, collect_kb_scan_dirs(app), app.app_root() / "data" / "fonts", profile, raster_density);
     apply_game_theme();
 }
 

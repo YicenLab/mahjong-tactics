@@ -4,6 +4,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -233,6 +234,30 @@ MT_TEST(ui_mobile_bundled_chinese_faces_fit_4096_texture_budget) {
         }
         assert_utf8_covered(f.display, "mobile display", "雀 理 破 局");
         assert_utf8_covered(f.tile_mini, "mobile tiles", "一二三四五六七八九万筒条缺");
+    }
+}
+
+MT_TEST(ui_mobile_retina_bundled_faces_fit_metal_budget) {
+    namespace fs = std::filesystem;
+    using namespace mt::ui;
+    const std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    const fs::path root(MT_SOURCE_DIR);
+    const auto font_dir = root / "data/fonts";
+    for (float density : {2.0f, 3.0f}) {
+        for (float scale : {1.0f, 1.25f, 1.45f}) {
+            const auto paths = load_chinese_fonts(scale, {}, font_dir, FontProfile::MobileRetina, density);
+            MT_ASSERT(paths.regular == font_dir / "TacticsSansSC-Regular.otf");
+            MT_ASSERT(paths.bold == font_dir / "TacticsSansSC-Bold.otf");
+            auto* atlas = ImGui::GetIO().Fonts;
+            MT_ASSERT(atlas->Build());
+            std::cout << "  [MobileRetinaFontAtlas @" << scale << "x d=" << density << "] "
+                      << atlas->TexWidth << "x" << atlas->TexHeight << '\n';
+            MT_ASSERT(atlas->TexWidth > 0 && atlas->TexWidth <= 8192);
+            MT_ASSERT(atlas->TexHeight > 0 && atlas->TexHeight <= 4096);
+            const auto& f = fonts();
+            MT_ASSERT(f.body != nullptr && f.body->IsLoaded());
+            MT_ASSERT(f.body->FontSize == std::round(19.0f * scale));
+        }
     }
 }
 
