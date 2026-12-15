@@ -277,8 +277,9 @@ void review_panel(AppController& app, TableUiState& state, ImVec2 size, ReviewLa
     const TileId stage_ukeire_tile = (layout == ReviewLayout::SideOverlay || (bottom && state.sheet_expanded))
         ? kInvalidTile
         : state.stage_ukeire_tiles_shown_for;
+    const bool desktop_split_hover = split && c.pointer == PointerMode::Mouse;
     const float actual_scroll = render_coach_drawer(
-        app, size.x, std::max(1.0f, size.y - y), first_read, stage_ukeire_tile);
+        app, size.x, std::max(1.0f, size.y - y), first_read, stage_ukeire_tile, desktop_split_hover);
     // Allow the new layout to measure its wrapped content before restoring. Otherwise the old
     // ScrollMax can clamp to an entirely different position. In a steady layout keep live scroll.
     if (!need_measure) state.review_scroll = actual_scroll;

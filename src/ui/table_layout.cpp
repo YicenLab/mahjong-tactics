@@ -13,16 +13,25 @@ namespace {
 struct WaitTileFit {
     int show = 0;
     float tw = 0.0f;
+    float overflow_w = 0.0f;
 };
 
-WaitTileFit fit_wait_tiles(float avail_w, float target_tw, float min_tw, float gap, int tile_count) {
-    if (tile_count <= 0 || avail_w < min_tw) return {0, target_tw};
-    const int capped = std::min(12, tile_count);
+WaitTileFit fit_wait_tiles(float avail_w, float target_tw, float min_tw, float gap, int tile_count, float badge_w) {
+    if (tile_count <= 0 || avail_w < min_tw) return {0, target_tw, 0.0f};
     const int cols = std::max(1, static_cast<int>((avail_w + gap) / (target_tw + gap)));
-    if (capped <= cols) return {capped, target_tw};
-    const float fit_tw = (avail_w - (capped - 1) * gap) / static_cast<float>(capped);
-    if (fit_tw >= min_tw) return {capped, std::min(target_tw, fit_tw)};
-    return {std::min(12, cols), std::min(target_tw, avail_w)};
+    if (tile_count <= cols) return {tile_count, target_tw, 0.0f};
+    const float fit_tw = (avail_w - (tile_count - 1) * gap) / static_cast<float>(tile_count);
+    if (fit_tw >= min_tw) return {tile_count, std::min(target_tw, fit_tw), 0.0f};
+
+    // Reserve room for a +N overflow badge when wait tiles must be truncated.
+    if (badge_w > 0.0f && avail_w >= min_tw + gap + badge_w) {
+        const float tiles_room = avail_w - gap - badge_w;
+        const int max_cols = std::max(1, static_cast<int>((tiles_room + gap) / (min_tw + gap)));
+        const int show = std::min(tile_count - 1, max_cols);
+        const float tw = std::clamp((tiles_room - (show - 1) * gap) / static_cast<float>(show), min_tw, target_tw);
+        return {show, tw, badge_w};
+    }
+    return {std::min(tile_count, cols), std::min(target_tw, avail_w), 0.0f};
 }
 
 } // namespace
@@ -118,6 +127,8 @@ UkeireTrayMetrics measure_ukeire_tray(float width, float pad, UkeireTrayMode mod
     auto* sf = small_font();
     const float max_w = std::max(compact_tray ? 520.0f * d : 780.0f * d, align_w);
     const float tray_w = std::max(1.0f, std::min(width - 2.0f * pad, max_w));
+    const char* badge_sample = tile_count >= 10 ? "+12" : "+9";
+    const float badge_w = sf->CalcTextSizeA(sf->FontSize, FLT_MAX, 0.0f, badge_sample).x + 10.0f * d;
     if (mode == UkeireTrayMode::Inline) {
         const float pad_x = std::min(10.0f * d, tray_w * 0.08f);
         const float pad_y = 4.0f * d;
@@ -131,12 +142,12 @@ UkeireTrayMetrics measure_ukeire_tray(float width, float pad, UkeireTrayMode mod
         const float sub_h = compact_tray
             ? std::clamp(sf->FontSize * 0.78f, 11.0f, 14.0f) + 2.0f * d
             : std::clamp(sf->FontSize * 0.82f, 12.0f, 16.0f) + 4.0f * d;
-        const auto fit = fit_wait_tiles(tiles_avail, target_tw, 20.0f * d, gap, tile_count);
+        const auto fit = fit_wait_tiles(tiles_avail, target_tw, 20.0f * d, gap, tile_count, badge_w);
         const float spacing_y = 2.0f * d;
         const float est_h = fit.show > 0
             ? (2.0f * pad_y + fit.tw * 1.4f + spacing_y + sub_h)
             : (2.0f * pad_y + sf->FontSize);
-        return {tray_w, pad_x, pad_y, fit.tw, gap, sub_h, est_h, lw, fit.show, fit.show > 0};
+        return {tray_w, pad_x, pad_y, fit.tw, gap, sub_h, est_h, lw, fit.show, fit.show > 0, fit.overflow_w};
     }
 
     const bool text_only = (mode == UkeireTrayMode::TextOnly);
@@ -150,14 +161,14 @@ UkeireTrayMetrics measure_ukeire_tray(float width, float pad, UkeireTrayMode mod
         ? std::clamp(sf->FontSize * 0.78f, 11.0f, 14.0f) + 2.0f * d
         : std::clamp(sf->FontSize * 0.82f, 12.0f, 16.0f) + 4.0f * d;
 
-    const auto fit = text_only ? WaitTileFit{0, target_tw}
-                               : fit_wait_tiles(inner_w, target_tw, 22.0f * d, gap, tile_count);
+    const auto fit = text_only ? WaitTileFit{0, target_tw, 0.0f}
+                               : fit_wait_tiles(inner_w, target_tw, 22.0f * d, gap, tile_count, badge_w);
 
     const float spacing_y = compact_tray ? 3.0f * d : ImGui::GetStyle().ItemSpacing.y;
     const float header_gap = (!compact_tray && fit.show > 0) ? 3.0f * d : 0.0f;
     float est_h = 2.0f * pad_y + sf->FontSize;
     if (fit.show > 0) est_h += header_gap + spacing_y + fit.tw * 1.4f + spacing_y + sub_h;
-    return {tray_w, pad_x, pad_y, fit.tw, gap, sub_h, est_h, 0.0f, fit.show, false};
+    return {tray_w, pad_x, pad_y, fit.tw, gap, sub_h, est_h, 0.0f, fit.show, false, fit.overflow_w};
 }
 
 UkeireTrayMode pick_ukeire_tray_mode(float width, float pad, float avail_h, bool compact_tray,
@@ -193,6 +204,8 @@ void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, floa
     auto* sf = small_font();
     ImGui::PushFont(sf);
     const float inner_w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const int hidden = static_cast<int>(candidate.ukeire.tiles.size()) - m.show;
+    const bool show_overflow = hidden > 0 && m.overflow_w > 0.0f;
     auto draw_wait_tiles = [&]() {
         for (int i = 0; i < m.show; ++i) {
             if (i) ImGui::SameLine(0.0f, m.gap);
@@ -205,11 +218,30 @@ void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, floa
             draw_tile_widget(("uk_prev_" + std::to_string(i)).c_str(), wait.tile, tile);
             mark_stage_content(state);
         }
+        if (show_overflow) {
+            ImGui::SameLine(0.0f, m.gap);
+            const float bh = m.tw * 1.4f;
+            const ImVec2 bp = ImGui::GetCursorScreenPos();
+            auto* dl = ImGui::GetWindowDrawList();
+            const ImVec2 b_end(bp.x + m.overflow_w, bp.y + bh);
+            dl->AddRectFilled(bp, b_end, ImGui::GetColorU32(p.felt_card_bg), 5.0f * d);
+            dl->AddRect(bp, b_end, ImGui::GetColorU32(p.felt_border), 5.0f * d);
+            const std::string badge = "+" + std::to_string(hidden);
+            ImGui::PushFont(sf);
+            const ImVec2 bsz = sf->CalcTextSizeA(sf->FontSize, FLT_MAX, 0.0f, badge.c_str());
+            ImGui::SetCursorScreenPos(ImVec2(bp.x + (m.overflow_w - bsz.x) * 0.5f, bp.y + (bh - bsz.y) * 0.5f));
+            ImGui::TextColored(p.accent_primary, "%s", badge.c_str());
+            ImGui::PopFont();
+            ImGui::SetCursorScreenPos(bp);
+            ImGui::Dummy({m.overflow_w, bh});
+            mark_stage_content(state);
+        }
         ImGui::Dummy({0.0f, m.sub_h});
     };
+    const float overflow_extra = show_overflow ? (m.gap + m.overflow_w) : 0.0f;
     if (m.inline_mode && m.show > 0) {
         const float label_gap = 10.0f * d;
-        const float row_w = m.show * m.tw + (m.show - 1) * m.gap;
+        const float row_w = m.show * m.tw + (m.show - 1) * m.gap + overflow_extra;
         const float group_w = m.label_w + label_gap + row_w;
         const float start_x = ImGui::GetCursorPosX() + std::max(0.0f, (inner_w - group_w) * 0.5f);
         const float start_y = ImGui::GetCursorPosY();
@@ -224,7 +256,7 @@ void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, floa
         ImGui::PopFont();
         if (m.show > 0) {
             if (!compact_tray) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f * d);
-            const float row_w = m.show * m.tw + (m.show - 1) * m.gap;
+            const float row_w = m.show * m.tw + (m.show - 1) * m.gap + overflow_extra;
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (inner_w - row_w) * 0.5f));
             draw_wait_tiles();
         }

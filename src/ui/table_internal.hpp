@@ -37,6 +37,7 @@ struct UkeireTrayMetrics {
     float label_w = 0.0f;
     int show = 0;
     bool inline_mode = false;
+    float overflow_w = 0.0f;
 };
 
 struct CompactReviewPlan {

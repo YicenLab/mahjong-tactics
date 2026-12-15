@@ -247,23 +247,17 @@ void candidate_detail(const DiscardCandidate& c, bool show_wait_tiles) {
 }
 
 // Both representations submit one hit area per candidate. Hover is an enhancement, never a source of pinned state.
-void handle_candidate(AppController& app, const DiscardCandidate& c, bool clicked, bool tooltip) {
+void handle_candidate(AppController& app, const DiscardCandidate& c, bool clicked, bool enable_tooltip,
+                      const DiscardCandidate*& hovered_tooltip) {
     if (accepted_tap(clicked)) app.selected_candidate_tile = app.selected_candidate_tile == c.tile ? kInvalidTile : c.tile;
     if (LayoutContext::current().pointer != PointerMode::Mouse || !ImGui::IsItemHovered()) return;
     app.hovered_candidate_tile = c.tile;
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    if (tooltip) {
-        const float inner = std::min(ImGui::GetFontSize() * 19.0f, LayoutContext::current().safe_size().x * 0.65f);
-        ImGui::SetNextWindowSize(ImVec2(inner + 2.0f * ImGui::GetStyle().WindowPadding.x, 0.0f));
-        if (ImGui::BeginTooltip()) {
-            heading("打 " + tile_to_zh(c.tile));
-            candidate_notes(c);
-            ImGui::EndTooltip();
-        }
-    }
+    if (enable_tooltip) hovered_tooltip = &c;
 }
 
-void compact_candidate(AppController& app, const DiscardCandidate& c, bool user) {
+void compact_candidate(AppController& app, const DiscardCandidate& c, bool user, bool desktop_split_hover,
+                       const DiscardCandidate*& hovered_tooltip) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     const bool pinned = app.selected_candidate_tile == c.tile;
@@ -294,49 +288,61 @@ void compact_candidate(AppController& app, const DiscardCandidate& c, bool user)
     dl->AddText(bf, bf->FontSize, ImVec2(pos.x + pad, pos.y + pad), ImGui::GetColorU32(tc), title.c_str(), nullptr, text_w);
     dl->AddText(sf, sf->FontSize, ImVec2(pos.x + pad, pos.y + pad + title_h + 2.0f * ctx.density),
                 ImGui::GetColorU32(p.ink_secondary), summary.c_str(), nullptr, text_w);
-    handle_candidate(app, c, clicked, false);
+    handle_candidate(app, c, clicked, desktop_split_hover, hovered_tooltip);
 }
 
-void wide_candidate(AppController& app, const DiscardCandidate& c, bool user) {
+void wide_candidate(AppController& app, const DiscardCandidate& c, bool user, bool enable_tooltip,
+                    const DiscardCandidate*& hovered_tooltip) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     const auto tile = tile_to_zh(c.tile) + (c.combined_rank == 1 ? " *" : (user ? " <" : ""));
     const auto state_color = c.violates_void_rule || c.regresses_shanten ? p.sem_danger : (c.ukeire.shanten <= 0 ? p.sem_optimal : p.ink_primary);
     const auto value_color = c.expected_fan >= 2.0 ? p.accent_primary : (c.expected_fan >= 0.8 ? p.sem_optimal : p.ink_secondary);
     float height = ctx.pointer == PointerMode::Touch ? ctx.min_tap_target() : ImGui::GetTextLineHeight() + 8.0f * ctx.density;
-    auto cell = [&](const ImVec4& color, const std::string& value) {
-        ImGui::TableNextColumn();
-        wrapped(color, value);
-        height = std::max(height, ImGui::GetItemRectSize().y);
-    };
     ImGui::TableNextRow();
     // Keep the submitted answer marked independently of the candidate under study.
     if (user) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(p.card_bg));
+    float row_start_y = 0.0f;
+    int col_idx = 0;
+    auto cell = [&](const ImVec4& color, const std::string& value) {
+        ImGui::TableSetColumnIndex(col_idx);
+        if (col_idx == 0) row_start_y = ImGui::GetCursorPosY();
+        ++col_idx;
+        wrapped(color, value);
+        height = std::max(height, ImGui::GetItemRectSize().y);
+    };
     cell(c.combined_rank == 1 ? p.sem_optimal : (user ? p.sem_acceptable : p.ink_primary), tile);
     cell(state_color, candidate_state(c));
     cell(p.ink_primary, ukeire_count(c));
     cell(value_color, c.value_label.empty() ? "平胡 1x" : c.value_label);
     cell(safety_color(c.safety), c.safety_label);
 
-    // Measure the real, wrapped cells first. Span them at their actual height, even with larger type.
+    // Rewind column 0 to the row top so the spanning selectable never overlaps the next row.
     ImGui::TableSetColumnIndex(0);
+    ImGui::SetCursorPosY(row_start_y);
     ImGui::PushStyleColor(ImGuiCol_Header, p.sem_accept_bg);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     const bool clicked = ImGui::Selectable(("##row_" + std::to_string(c.tile)).c_str(), app.selected_candidate_tile == c.tile,
                                            ImGuiSelectableFlags_SpanAllColumns, ImVec2(0.0f, height));
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
-    handle_candidate(app, c, clicked, !ctx.compact());
+    handle_candidate(app, c, clicked, enable_tooltip, hovered_tooltip);
 }
 
-void render_candidates(AppController& app, const OfflineReview& rev, bool narrow, TileId stage_ukeire_tile) {
+void render_candidates(AppController& app, const OfflineReview& rev, bool narrow, TileId stage_ukeire_tile,
+                       bool desktop_split_hover) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     heading("候选出牌综合对比");
     ImGui::PushFont(small_font());
-    const std::string hint = ctx.pointer == PointerMode::Touch || narrow ? "点选看进张与详情，再点收起" : "点选看详情 · 悬停预览进张与 EV";
+    const std::string hint = desktop_split_hover
+        ? "点选锁定左侧进张 · 悬停查看 EV 与详情"
+        : (ctx.pointer == PointerMode::Touch || narrow ? "点选看进张与详情，再点收起" : "点选看详情 · 悬停预览进张与 EV");
     if (next_fits(ImGui::CalcTextSize(hint.c_str()).x)) ImGui::SameLine();
     wrapped(p.ink_secondary, hint);
     ImGui::PopFont();
     const TileId old_pin = app.selected_candidate_tile;
+    const DiscardCandidate* hovered_tooltip = nullptr;
     if (!narrow) {
         if (!ImGui::BeginTable("##cand_tbl", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) return;
         ImGui::TableSetupColumn("出牌", ImGuiTableColumnFlags_WidthStretch, 1.5f);
@@ -352,17 +358,28 @@ void render_candidates(AppController& app, const OfflineReview& rev, bool narrow
         const bool user = c.tile == rev.user_discard;
         if (!coach_ui.show_all_candidates && i >= 4 && !user && c.tile != old_pin) continue;
         if (narrow) {
-            compact_candidate(app, c, user);
+            compact_candidate(app, c, user, desktop_split_hover, hovered_tooltip);
             // Use one snapshot to avoid opening the same child twice in a frame that switches rows.
-            if (c.tile == old_pin) candidate_detail(c, c.tile != stage_ukeire_tile);
+            if (!desktop_split_hover && c.tile == old_pin) candidate_detail(c, c.tile != stage_ukeire_tile);
         } else {
-            wide_candidate(app, c, user);
+            wide_candidate(app, c, user, desktop_split_hover || !ctx.compact(), hovered_tooltip);
         }
     }
     if (!narrow) {
         ImGui::EndTable();
-        for (const auto& c : rev.analysis.candidates) {
-            if (app.selected_candidate_tile == c.tile) { candidate_detail(c, c.tile != stage_ukeire_tile); break; }
+        if (!desktop_split_hover) {
+            for (const auto& c : rev.analysis.candidates) {
+                if (app.selected_candidate_tile == c.tile) { candidate_detail(c, c.tile != stage_ukeire_tile); break; }
+            }
+        }
+    }
+    if (hovered_tooltip) {
+        const float inner = std::min(ImGui::GetFontSize() * 19.0f, ctx.safe_size().x * 0.65f);
+        ImGui::SetNextWindowSize(ImVec2(inner + 2.0f * ImGui::GetStyle().WindowPadding.x, 0.0f));
+        if (ImGui::BeginTooltip()) {
+            heading("打 " + tile_to_zh(hovered_tooltip->tile));
+            candidate_notes(*hovered_tooltip);
+            ImGui::EndTooltip();
         }
     }
     if (rev.analysis.candidates.size() > 4) {
@@ -475,7 +492,7 @@ void render_ai(AppController& app) {
 } // namespace
 
 float render_coach_drawer(AppController& app, float drawer_width, float drawer_height, bool new_round,
-                          TileId stage_ukeire_tile) {
+                          TileId stage_ukeire_tile, bool desktop_split_hover) {
     const auto& ctx = LayoutContext::current();
     const auto& p = palette();
     app.hovered_candidate_tile = kInvalidTile;
@@ -509,7 +526,7 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::PengGangDecision || sc.mode == DrillMode::TenpaiSpeed) {
             render_special_report(sc, rev, narrow);
         } else {
-            render_candidates(app, rev, narrow, stage_ukeire_tile);
+            render_candidates(app, rev, narrow, stage_ukeire_tile, desktop_split_hover);
         }
         const float section_gap = ctx.viewport == ViewportClass::ExpandedDesktop ? 12.0f : 10.0f;
         if (!sc.curated_explanation.empty()) {

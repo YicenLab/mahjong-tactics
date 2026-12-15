@@ -829,15 +829,28 @@ void review_actions(Screen& s) {
     s.move({-10.0f, -10.0f}); s.settle(3);
     s.require(s.app.selected_candidate_tile == tile && s.app.hovered_candidate_tile == kInvalidTile && s.app.preview_candidate_tile() == tile,
               "tapped candidate did not stay pinned independently of hover");
-    auto* detail = s.window("##candidate_detail");
-    ImGui::ScrollToRectEx(detail->ParentWindow, detail->Rect(), ImGuiScrollFlags_KeepVisibleEdgeY);
-    s.inspect("##candidate_detail");
-    const auto log = s.frame(true);
-    const auto count = std::to_string(chosen.ukeire.ukeire_kinds) + "门/" + std::to_string(chosen.ukeire.remaining_count) + "张";
-    s.expect(log.find("打 " + tile_to_zh(tile) + " · 有效进张 " + count) != log.npos, "pinned row did not render its engine-calculated ukeire");
-    if (!chosen.value_detail.empty()) s.expect(log.find(chosen.value_detail) != log.npos, "missing in-line valuation of the pinned candidate");
-    if (!chosen.safety_note.empty()) s.expect(log.find(chosen.safety_note) != log.npos, "missing in-line safety evidence of the pinned candidate");
-    s.settle(3);
+    const bool desktop_split_hover = !s.touch() && near(s.window("##table_stage")->Rect().Max.x, s.window("##review_panel")->Rect().Min.x, 2.0f);
+    if (desktop_split_hover) {
+        s.require(!s.find_window("##candidate_detail"), "desktop split must omit bottom candidate detail card");
+        const auto pinned_row = s.reach(row(tile), drawer);
+        s.move(pinned_row.rect.GetCenter());
+        const auto tip_log = s.frame(true);
+        s.expect(tip_log.find("打 " + tile_to_zh(tile)) != tip_log.npos, "desktop hover missing candidate tooltip");
+        s.expect(tip_log.find("打 " + tile_to_zh(best)) == tip_log.npos, "desktop hover stacked two candidate tooltips");
+        if (!chosen.value_detail.empty()) s.expect(tip_log.find(chosen.value_detail) != tip_log.npos, "tooltip missing valuation");
+        if (!chosen.safety_note.empty()) s.expect(tip_log.find(chosen.safety_note) != tip_log.npos, "tooltip missing safety evidence");
+        s.move({-10.0f, -10.0f}); s.settle(3);
+    } else {
+        auto* detail = s.window("##candidate_detail");
+        ImGui::ScrollToRectEx(detail->ParentWindow, detail->Rect(), ImGuiScrollFlags_KeepVisibleEdgeY);
+        s.inspect("##candidate_detail");
+        const auto log = s.frame(true);
+        const auto count = std::to_string(chosen.ukeire.ukeire_kinds) + "门/" + std::to_string(chosen.ukeire.remaining_count) + "张";
+        s.expect(log.find("打 " + tile_to_zh(tile) + " · 有效进张 " + count) != log.npos, "pinned row did not render its engine-calculated ukeire");
+        if (!chosen.value_detail.empty()) s.expect(log.find(chosen.value_detail) != log.npos, "missing in-line valuation of the pinned candidate");
+        if (!chosen.safety_note.empty()) s.expect(log.find(chosen.safety_note) != log.npos, "missing in-line safety evidence of the pinned candidate");
+        s.settle(3);
+    }
     if (!s.touch()) {
         const auto other = s.reach(row(best), drawer);
         s.move(other.rect.GetCenter()); s.settle(2);
@@ -1380,4 +1393,101 @@ MT_TEST(bottom_sheet_deduplicates_candidate_wait_tiles_until_expanded) {
              "candidate_detail did not restore wait mini-tiles when bottom sheet expanded",
              std::to_string(half_detail_h) + " -> " + std::to_string(expanded_detail_h));
     s.finish();
+}
+
+MT_TEST(desktop_split_tooltip_no_overlap_and_ukeire_tray_overflow) {
+    auto make_many_waits_scenario = []() {
+        TableScenario sc;
+        sc.mode = DrillMode::CustomReview;
+        sc.ruleset_id = "sichuan_blood_battle";
+        sc.id = "many_waits";
+        sc.title = "多进张测试";
+        sc.self_void_suit = Suit::Wan;
+        sc.visible_pool.wall_remaining = 46;
+        const auto parsed = parse_hand("345799p 12234558s");
+        MT_ASSERT(parsed && parsed->total_concealed() == 14);
+        sc.self_hand = *parsed;
+        sc.self_hand.drawn_tile = make_tile(Suit::Tong, 9);
+        return sc;
+    };
+
+    // 1. Desktop wide split (1920x1009): non-overlapping table rows, single-row tooltip, and >= 14 wait tiles without cap.
+    {
+        Screen s({"Desktop15Waits", 1920, 1009, 1.00f, PointerMode::Mouse, ViewportClass::ExpandedDesktop});
+        s.app.load_custom_scenario(make_many_waits_scenario());
+        s.settle();
+        s.app.submit_discard(make_tile(Suit::Tong, 9));
+        s.require(s.app.has_revealed(), "failed to reveal 15-wait desktop scenario");
+        s.inspect("##coach_drawer", 14);
+        const auto& cands = s.app.current_review().analysis.candidates;
+        const auto many_it = std::find_if(cands.begin(), cands.end(), [](const auto& c) { return c.ukeire.tiles.size() >= 14; });
+        s.require(cands.size() >= 3 && many_it != cands.end(), "fixture did not produce >= 14 ukeire wait kinds");
+
+        const auto row0 = s.reach("##row_" + std::to_string(cands[0].tile), "##coach_drawer");
+        const auto row1 = s.reach("##row_" + std::to_string(cands[1].tile), "##coach_drawer");
+        s.expect(row0.rect.Max.y <= row1.rect.Min.y + 0.5f,
+                 "adjacent desktop table rows overlapped vertically",
+                 describe(row0.rect) + " vs " + describe(row1.rect));
+
+        s.move(row0.rect.GetCenter());
+        const auto tip0 = s.frame(true);
+        s.expect(tip0.find("打 " + tile_to_zh(cands[0].tile)) != tip0.npos &&
+                     tip0.find("打 " + tile_to_zh(cands[1].tile)) == tip0.npos,
+                 "hovering row 0 showed wrong or stacked candidate tooltip");
+
+        s.move(row1.rect.GetCenter());
+        const auto tip1 = s.frame(true);
+        s.expect(tip1.find("打 " + tile_to_zh(cands[1].tile)) != tip1.npos &&
+                     tip1.find("打 " + tile_to_zh(cands[0].tile)) == tip1.npos,
+                 "hovering row 1 showed wrong or stacked candidate tooltip");
+        s.move({-10.0f, -10.0f});
+
+        if (!s.find("##row_" + std::to_string(many_it->tile), "##coach_drawer")) {
+            s.click("###candidate_list_toggle", "##coach_drawer");
+            s.settle();
+        }
+        s.click("##row_" + std::to_string(many_it->tile), "##coach_drawer");
+        s.move({-10.0f, -10.0f});
+        s.settle();
+        s.require(!s.find_window("##candidate_detail"), "desktop split rendered bottom candidate_detail card");
+        auto* tray = s.window("##ukeire_tray");
+        s.expect(tray->Size.y >= 70.0f && tray->Rect().GetWidth() >= 760.0f,
+                 "wide desktop ukeire tray did not expand to show all 14+ wait tiles");
+        s.finish();
+    }
+
+    // 2. Narrow phone portrait (390x844, pure-hand stage): truncates wait tiles cleanly with a +N pill inside stage width.
+    {
+        Screen s({"Phone15WaitsOverflow", 390, 844, 1.00f, PointerMode::Touch, ViewportClass::CompactPortrait});
+        auto phone_sc = make_many_waits_scenario();
+        phone_sc.pure_hand_mode = true;
+        s.app.load_custom_scenario(std::move(phone_sc));
+        s.settle();
+        s.app.submit_discard(make_tile(Suit::Tong, 9));
+        s.require(s.app.has_revealed(), "failed to reveal 15-wait phone scenario");
+        s.inspect("##coach_drawer", 14);
+        const auto& cands = s.app.current_review().analysis.candidates;
+        const auto many_it = std::find_if(cands.begin(), cands.end(), [](const auto& c) { return c.ukeire.tiles.size() >= 14; });
+        s.require(many_it != cands.end(), "phone fixture lacked 14+ wait kinds");
+        if (!s.find("##row_" + std::to_string(many_it->tile), "##coach_drawer")) {
+            s.click("###candidate_list_toggle", "##coach_drawer");
+            s.settle();
+        }
+        s.click("##row_" + std::to_string(many_it->tile), "##coach_drawer");
+        s.settle();
+        auto* tray = s.window("##ukeire_tray");
+        auto* stage = s.window("##table_stage");
+        s.expect(tray->Rect().Max.x <= stage->Rect().Max.x + 1.0f && stage->ScrollMax.x == 0.0f,
+                 "phone ukeire tray overflowed stage horizontally");
+        const auto frame_log = s.frame(true);
+        bool saw_plus_badge = false;
+        for (int hidden = 1; hidden < static_cast<int>(many_it->ukeire.tiles.size()); ++hidden) {
+            if (frame_log.find("+" + std::to_string(hidden)) != frame_log.npos) {
+                saw_plus_badge = true;
+                break;
+            }
+        }
+        s.expect(saw_plus_badge, "narrow phone ukeire tray did not render +N overflow badge", frame_log);
+        s.finish();
+    }
 }
