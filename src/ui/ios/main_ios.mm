@@ -2,6 +2,7 @@
 #include "ui/app_frame.hpp"
 #include "ui/theme.hpp"
 
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>

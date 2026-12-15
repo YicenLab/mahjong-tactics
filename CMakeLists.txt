@@ -71,6 +71,7 @@ elseif(IOS)
         "-framework Metal"
         "-framework MetalKit"
         "-framework QuartzCore"
+        "-framework CoreGraphics"
         "-framework UIKit"
         "-framework Foundation"
     )
@@ -209,6 +210,7 @@ elseif(IOS)
         "-framework Metal"
         "-framework MetalKit"
         "-framework QuartzCore"
+        "-framework CoreGraphics"
         "-framework UIKit"
         "-framework Foundation"
     )

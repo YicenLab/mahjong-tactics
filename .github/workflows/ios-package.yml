@@ -2,6 +2,7 @@ name: iOS arm64 unsigned IPA package (UIKit + Metal)
 
 on:
   push:
+    branches: ['develop']
     tags: ['v*']
   workflow_dispatch:
 
