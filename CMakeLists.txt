@@ -212,9 +212,14 @@ elseif(IOS)
         "-framework UIKit"
         "-framework Foundation"
     )
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/ios/Info.plist"
+        @ONLY
+    )
     set_target_properties(mahjong_tactics PROPERTIES
         OUTPUT_NAME "MahjongTactics"
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/ios/Info.plist"
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "io.yicenlab.mahjongtactics"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
         XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "15.0"

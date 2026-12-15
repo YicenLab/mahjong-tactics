@@ -12,6 +12,7 @@
 #include <imgui_impl_metal.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -47,6 +48,27 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     return mt::AppConfig::utf8_to_path(utf8);
 }
 
+std::filesystem::path resolve_ios_userdata_root(const std::filesystem::path& asset_fallback = {}) {
+    NSArray<NSString*>* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    const std::filesystem::path docs_root = docs.count > 0 ? nsstring_to_path(docs.firstObject) : std::filesystem::path{};
+    if (!docs_root.empty()) return docs_root / "userdata";
+    return asset_fallback.empty() ? std::filesystem::path{} : (asset_fallback / "userdata");
+}
+
+void uncaught_objc_exception_handler(NSException* exception) {
+    const char* name = exception.name ? [exception.name UTF8String] : "UnknownException";
+    const char* reason = exception.reason ? [exception.reason UTF8String] : "(no reason)";
+    std::string msg = std::string("[ObjC] Uncaught exception ") + (name ? name : "") + ": " + (reason ? reason : "");
+    for (NSString* sym in exception.callStackSymbols) {
+        const char* s = [sym UTF8String];
+        if (s) {
+            msg += "\n  ";
+            msg += s;
+        }
+    }
+    mt::ui::append_crash_log(resolve_ios_userdata_root(), msg);
+}
+
 } // namespace
 
 @interface MTMetalView : MTKView <UIKeyInput>
@@ -63,12 +85,24 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     if (self) {
         self.multipleTouchEnabled = NO;
         self.userInteractionEnabled = YES;
-        self.autocorrectionType = UITextAutocorrectionTypeNo;
-        self.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        self.spellCheckingType = UITextSpellCheckingTypeNo;
-        self.returnKeyType = UIReturnKeyDone;
     }
     return self;
+}
+
+- (UITextAutocorrectionType)autocorrectionType {
+    return UITextAutocorrectionTypeNo;
+}
+
+- (UITextAutocapitalizationType)autocapitalizationType {
+    return UITextAutocapitalizationTypeNone;
+}
+
+- (UITextSpellCheckingType)spellCheckingType {
+    return UITextSpellCheckingTypeNo;
+}
+
+- (UIReturnKeyType)returnKeyType {
+    return UIReturnKeyDone;
 }
 
 - (BOOL)canBecomeFirstResponder {
@@ -142,7 +176,13 @@ std::filesystem::path nsstring_to_path(NSString* str) {
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     (void)event;
     if (_activeTouch && [touches containsObject:_activeTouch]) {
-        [self updatePointerWithTouch:_activeTouch down:NO hasDownChange:YES];
+        // Move pointer off-screen before release so system edge swipes never trigger an accidental click.
+        if (ImGui::GetCurrentContext()) {
+            ImGuiIO& io = ImGui::GetIO();
+            io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            io.AddMouseButtonEvent(0, false);
+        }
         _activeTouch = nil;
     }
 }
@@ -151,6 +191,7 @@ std::filesystem::path nsstring_to_path(NSString* str) {
 
 @interface MTViewController : UIViewController <MTKViewDelegate>
 - (void)persistAppState;
+- (void)setRenderingPaused:(BOOL)paused;
 @end
 
 @implementation MTViewController {
@@ -163,17 +204,20 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     bool _lastOsDark;
     bool _lastPaletteDark;
     int _activeAnimFrames;
+    CGFloat _keyboardOverlap;
     std::chrono::steady_clock::time_point _lastFrameTime;
     bool _hasLastFrameTime;
 }
 
 - (void)loadView {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    _mtkView = [[MTMetalView alloc] initWithFrame:UIScreen.mainScreen.bounds device:device];
+    _mtkView = [[MTMetalView alloc] initWithFrame:CGRectZero device:device];
     _mtkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _mtkView.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
     _mtkView.depthStencilPixelFormat = MTLPixelFormatInvalid;
     _mtkView.preferredFramesPerSecond = 60;
+    // Keep rendering paused until ImGui & Metal device objects finish initializing in viewDidLoad.
+    _mtkView.paused = YES;
     _mtkView.delegate = self;
     self.view = _mtkView;
 }
@@ -182,9 +226,7 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     [super viewDidLoad];
 
     _assetRoot = nsstring_to_path([NSBundle mainBundle].resourcePath);
-    NSArray<NSString*>* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    const std::filesystem::path docsRoot = docs.count > 0 ? nsstring_to_path(docs.firstObject) : std::filesystem::path{};
-    _userdataRoot = docsRoot.empty() ? (_assetRoot / "userdata") : (docsRoot / "userdata");
+    _userdataRoot = resolve_ios_userdata_root(_assetRoot);
 
     std::error_code ec;
     std::filesystem::create_directories(_userdataRoot / "personal_kb", ec);
@@ -205,6 +247,7 @@ std::filesystem::path nsstring_to_path(NSString* str) {
 
     _commandQueue = [_mtkView.device newCommandQueue];
     _activeAnimFrames = 45;
+    _keyboardOverlap = 0.0;
     _hasLastFrameTime = false;
 
     __weak MTViewController* weakSelf = self;
@@ -217,6 +260,10 @@ std::filesystem::path nsstring_to_path(NSString* str) {
             }
         }
     };
+
+    NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(keyboardWillChangeFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [nc addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -234,6 +281,8 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     ImGui_ImplMetal_Init(_mtkView.device);
     ImGui_ImplMetal_CreateDeviceObjects(_mtkView.device);
     mt::ui::release_cpu_font_buffers(io);
+
+    _mtkView.paused = NO;
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
@@ -241,6 +290,7 @@ std::filesystem::path nsstring_to_path(NSString* str) {
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (_app) {
         _app->cancel_ai();
         _app->persist_state();
@@ -255,6 +305,33 @@ std::filesystem::path nsstring_to_path(NSString* str) {
     if (_app) {
         _app->persist_state();
     }
+}
+
+- (void)setRenderingPaused:(BOOL)paused {
+    if (!_mtkView) return;
+    _mtkView.paused = paused;
+    if (!paused) {
+        _hasLastFrameTime = false;
+        _activeAnimFrames = 45;
+        _mtkView.preferredFramesPerSecond = 60;
+    }
+}
+
+- (void)keyboardWillChangeFrame:(NSNotification*)note {
+    if (!self.view.window) return;
+    NSValue* rectVal = note.userInfo[UIKeyboardFrameEndUserInfoKey];
+    if (!rectVal) return;
+    const CGRect kbScreen = [rectVal CGRectValue];
+    const CGRect kbWindow = [self.view.window convertRect:kbScreen fromWindow:nil];
+    const CGRect kbView = [self.view convertRect:kbWindow fromView:nil];
+    _keyboardOverlap = std::max(0.0, static_cast<double>(CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(kbView)));
+    _activeAnimFrames = 30;
+}
+
+- (void)keyboardWillHide:(NSNotification*)note {
+    (void)note;
+    _keyboardOverlap = 0.0;
+    _activeAnimFrames = 30;
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
@@ -280,6 +357,8 @@ std::filesystem::path nsstring_to_path(NSString* str) {
 
 - (void)drawInMTKView:(MTKView*)view {
     if (!_app || !_commandQueue || !ImGui::GetCurrentContext()) return;
+    // Never submit Metal GPU work while backgrounded; iOS kills apps touching Metal in background.
+    if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
 
     const CGSize boundsSize = view.bounds.size;
     const CGSize drawableSize = view.drawableSize;
@@ -287,129 +366,175 @@ std::filesystem::path nsstring_to_path(NSString* str) {
         return;
     }
 
-    ImGuiIO& io = ImGui::GetIO();
-    const auto now = std::chrono::steady_clock::now();
-    if (_hasLastFrameTime) {
-        const float dt = std::chrono::duration<float>(now - _lastFrameTime).count();
-        io.DeltaTime = std::clamp(dt, 1.0f / 240.0f, 0.1f);
-    } else {
-        io.DeltaTime = 1.0f / 60.0f;
-        _hasLastFrameTime = true;
-    }
-    _lastFrameTime = now;
+    @autoreleasepool {
+        try {
+            ImGuiIO& io = ImGui::GetIO();
+            const auto now = std::chrono::steady_clock::now();
+            if (_hasLastFrameTime) {
+                const float dt = std::chrono::duration<float>(now - _lastFrameTime).count();
+                io.DeltaTime = std::clamp(dt, 1.0f / 240.0f, 0.1f);
+            } else {
+                io.DeltaTime = 1.0f / 60.0f;
+                _hasLastFrameTime = true;
+            }
+            _lastFrameTime = now;
 
-    io.DisplaySize = ImVec2(static_cast<float>(boundsSize.width), static_cast<float>(boundsSize.height));
-    io.DisplayFramebufferScale = ImVec2(
-        static_cast<float>(drawableSize.width / boundsSize.width),
-        static_cast<float>(drawableSize.height / boundsSize.height));
+            io.DisplaySize = ImVec2(static_cast<float>(boundsSize.width), static_cast<float>(boundsSize.height));
+            io.DisplayFramebufferScale = ImVec2(
+                static_cast<float>(drawableSize.width / boundsSize.width),
+                static_cast<float>(drawableSize.height / boundsSize.height));
 
-    // Mobile4096 deliberately avoids external directory scanning, so only ui_scale changes require rebuilding fonts.
-    if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f) {
-        _appliedUserScale = _app->config().ui_scale;
-        ImGui_ImplMetal_DestroyFontsTexture();
-        mt::ui::load_chinese_fonts(_appliedUserScale,
-                                   mt::ui::collect_kb_scan_dirs(*_app),
-                                   _assetRoot / "data" / "fonts",
-                                   mt::ui::FontProfile::Mobile4096);
-        mt::ui::apply_game_theme();
-        ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
-        mt::ui::release_cpu_font_buffers(io);
-        _activeAnimFrames = 30;
-    }
+            // Mobile4096 deliberately avoids external directory scanning, so only ui_scale changes require rebuilding fonts.
+            if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f) {
+                _appliedUserScale = _app->config().ui_scale;
+                ImGui_ImplMetal_DestroyFontsTexture();
+                mt::ui::load_chinese_fonts(_appliedUserScale,
+                                           mt::ui::collect_kb_scan_dirs(*_app),
+                                           _assetRoot / "data" / "fonts",
+                                           mt::ui::FontProfile::Mobile4096);
+                mt::ui::apply_game_theme();
+                ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
+                mt::ui::release_cpu_font_buffers(io);
+                _activeAnimFrames = 30;
+            }
 
-    MTLRenderPassDescriptor* passDesc = view.currentRenderPassDescriptor;
-    id<CAMetalDrawable> drawable = view.currentDrawable;
-    if (!passDesc || !drawable) return;
+            MTLRenderPassDescriptor* passDesc = view.currentRenderPassDescriptor;
+            id<CAMetalDrawable> drawable = view.currentDrawable;
+            if (!passDesc || !drawable) return;
 
-    const auto& bg = mt::ui::palette().felt_bg;
-    passDesc.colorAttachments[0].clearColor = MTLClearColorMake(bg.x, bg.y, bg.z, bg.w);
-    passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
+            const auto& bg = mt::ui::palette().felt_bg;
+            passDesc.colorAttachments[0].clearColor = MTLClearColorMake(bg.x, bg.y, bg.z, bg.w);
+            passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
 
-    ImGui_ImplMetal_NewFrame(passDesc);
-    ImGui::NewFrame();
+            ImGui_ImplMetal_NewFrame(passDesc);
+            ImGui::NewFrame();
 
-    const UIEdgeInsets ei = view.safeAreaInsets;
-    const mt::ui::SafeInsets safeInsets{
-        static_cast<float>(ei.top),
-        static_cast<float>(ei.bottom),
-        static_cast<float>(ei.left),
-        static_cast<float>(ei.right)
-    };
-    mt::ui::render_app_frame(*_app, 1.0f, safeInsets);
+            const UIEdgeInsets ei = view.safeAreaInsets;
+            const mt::ui::SafeInsets safeInsets{
+                static_cast<float>(ei.top),
+                static_cast<float>(std::max(ei.bottom, _keyboardOverlap)),
+                static_cast<float>(ei.left),
+                static_cast<float>(ei.right)
+            };
+            mt::ui::render_app_frame(*_app, 1.0f, safeInsets);
 
-    if (mt::ui::palette().is_dark != _lastPaletteDark) {
-        _lastPaletteDark = mt::ui::palette().is_dark;
-        [self setNeedsStatusBarAppearanceUpdate];
-    }
+            if (mt::ui::palette().is_dark != _lastPaletteDark) {
+                _lastPaletteDark = mt::ui::palette().is_dark;
+                [self setNeedsStatusBarAppearanceUpdate];
+            }
 
-    const BOOL wantInput = io.WantTextInput ? YES : NO;
-    if (wantInput != _mtkView.textInputWanted) {
-        _mtkView.textInputWanted = wantInput;
-        if (wantInput && ![_mtkView isFirstResponder]) {
-            [_mtkView becomeFirstResponder];
-        } else if (!wantInput && [_mtkView isFirstResponder]) {
-            [_mtkView resignFirstResponder];
+            const BOOL wantInput = io.WantTextInput ? YES : NO;
+            if (wantInput != _mtkView.textInputWanted) {
+                _mtkView.textInputWanted = wantInput;
+                if (wantInput && ![_mtkView isFirstResponder]) {
+                    [_mtkView becomeFirstResponder];
+                } else if (!wantInput && [_mtkView isFirstResponder]) {
+                    [_mtkView resignFirstResponder];
+                }
+            }
+
+            ImGui::Render();
+            ImDrawData* drawData = ImGui::GetDrawData();
+            id<MTLCommandBuffer> commandBuffer = [_commandQueue commandBuffer];
+            id<MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:passDesc];
+            if (drawData && drawData->TotalVtxCount > 0 && drawData->TotalIdxCount > 0) {
+                ImGui_ImplMetal_RenderDrawData(drawData, commandBuffer, renderEncoder);
+            }
+
+            [renderEncoder endEncoding];
+            [commandBuffer presentDrawable:drawable];
+            [commandBuffer commit];
+
+            if (_app->ai_coach().is_streaming() || _mtkView.textInputWanted) {
+                _activeAnimFrames = 30;
+            } else if (_activeAnimFrames > 0) {
+                --_activeAnimFrames;
+            }
+            const NSInteger targetFps = (_activeAnimFrames > 0) ? 60 : 10;
+            if (_mtkView.preferredFramesPerSecond != targetFps) {
+                _mtkView.preferredFramesPerSecond = targetFps;
+            }
+        } catch (const std::exception& ex) {
+            mt::ui::append_crash_log(_userdataRoot, std::string("[CXX] Unhandled frame exception: ") + ex.what(), _app.get());
         }
     }
+}
 
-    ImGui::Render();
-    id<MTLCommandBuffer> commandBuffer = [_commandQueue commandBuffer];
-    id<MTLRenderCommandEncoder> renderEncoder = [commandBuffer renderCommandEncoderWithDescriptor:passDesc];
-    ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), commandBuffer, renderEncoder);
+@end
 
-    [renderEncoder endEncoding];
-    [commandBuffer presentDrawable:drawable];
-    [commandBuffer commit];
+@interface MTSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow* window;
+@property (nonatomic, strong) MTViewController* rootController;
+@end
 
-    if (_app->ai_coach().is_streaming() || _mtkView.textInputWanted) {
-        _activeAnimFrames = 30;
-    } else if (_activeAnimFrames > 0) {
-        --_activeAnimFrames;
-    }
-    const NSInteger targetFps = (_activeAnimFrames > 0) ? 60 : 10;
-    if (_mtkView.preferredFramesPerSecond != targetFps) {
-        _mtkView.preferredFramesPerSecond = targetFps;
-    }
+@implementation MTSceneDelegate
+
+- (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session options:(UISceneConnectionOptions*)connectionOptions {
+    (void)session;
+    (void)connectionOptions;
+    if (![scene isKindOfClass:[UIWindowScene class]]) return;
+    UIWindowScene* windowScene = (UIWindowScene*)scene;
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    self.rootController = [[MTViewController alloc] init];
+    self.window.rootViewController = self.rootController;
+    [self.window makeKeyAndVisible];
+}
+
+- (void)sceneDidDisconnect:(UIScene*)scene {
+    (void)scene;
+    [self.rootController setRenderingPaused:YES];
+    [self.rootController persistAppState];
+}
+
+- (void)sceneDidBecomeActive:(UIScene*)scene {
+    (void)scene;
+    [self.rootController setRenderingPaused:NO];
+}
+
+- (void)sceneWillResignActive:(UIScene*)scene {
+    (void)scene;
+    [self.rootController setRenderingPaused:YES];
+    [self.rootController persistAppState];
+}
+
+- (void)sceneWillEnterForeground:(UIScene*)scene {
+    (void)scene;
+    [self.rootController setRenderingPaused:NO];
+}
+
+- (void)sceneDidEnterBackground:(UIScene*)scene {
+    (void)scene;
+    [self.rootController setRenderingPaused:YES];
+    [self.rootController persistAppState];
 }
 
 @end
 
 @interface MTAppDelegate : UIResponder <UIApplicationDelegate>
-@property (nonatomic, strong) UIWindow* window;
-@property (nonatomic, strong) MTViewController* rootController;
 @end
 
 @implementation MTAppDelegate
 
-- (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
+- (UISceneConfiguration*)application:(UIApplication*)application
+    configurationForConnectingSceneSession:(UISceneSession*)connectingSceneSession
+                                   options:(UISceneConnectionOptions*)options {
     (void)application;
-    (void)launchOptions;
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.rootController = [[MTViewController alloc] init];
-    self.window.rootViewController = self.rootController;
-    [self.window makeKeyAndVisible];
-    return YES;
-}
-
-- (void)applicationWillResignActive:(UIApplication*)application {
-    (void)application;
-    [self.rootController persistAppState];
-}
-
-- (void)applicationDidEnterBackground:(UIApplication*)application {
-    (void)application;
-    [self.rootController persistAppState];
+    (void)options;
+    UISceneConfiguration* cfg = [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+                                                              sessionRole:connectingSceneSession.role];
+    cfg.delegateClass = [MTSceneDelegate class];
+    return cfg;
 }
 
 - (void)applicationWillTerminate:(UIApplication*)application {
     (void)application;
-    [self.rootController persistAppState];
 }
 
 @end
 
 int main(int argc, char* argv[]) {
     @autoreleasepool {
+        NSSetUncaughtExceptionHandler(&uncaught_objc_exception_handler);
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([MTAppDelegate class]));
     }
 }

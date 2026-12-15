@@ -74,6 +74,18 @@ jobs:
             otool -l "$app/MahjongTactics" | grep -A 3 -E "LC_BUILD_VERSION|LC_VERSION_MIN_IPHONEOS" >&2
             exit 1
           fi
+          plutil -lint "$app/Info.plist"
+          cmake_version="$(sed -nE 's/^project\(mahjong_tactics[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n1)"
+          plist_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+          if [ -z "$plist_ver" ] || [[ "$plist_ver" == *@* ]] || [ "$plist_ver" != "$cmake_version" ]; then
+            echo "Invalid Info.plist CFBundleShortVersionString '$plist_ver' (expected '$cmake_version')" >&2
+            exit 1
+          fi
+          scene_delegate="$(/usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' "$app/Info.plist")"
+          if [ "$scene_delegate" != "MTSceneDelegate" ]; then
+            echo "Unexpected UISceneDelegateClassName '$scene_delegate'" >&2
+            exit 1
+          fi
 
           stage="build-ci-ios/ipa-stage"
           dist="build-ci-ios/dist"
