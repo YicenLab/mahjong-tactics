@@ -232,6 +232,19 @@ void ukeire_preview(TableUiState& state, const DiscardCandidate& candidate, floa
     if (tight_spacing) ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::PopStyleColor();
+    const ImVec2 win_min = ImGui::GetWindowPos();
+    const ImVec2 win_max(win_min.x + ImGui::GetWindowSize().x, win_min.y + ImGui::GetWindowSize().y);
+    const ImVec2 tray_min = ImGui::GetItemRectMin();
+    const ImVec2 tray_max = ImGui::GetItemRectMax();
+    const bool tray_fully_visible = tray_min.y >= win_min.y - 1.0f && tray_max.y <= win_max.y + 1.0f;
+    int positive_waits = 0;
+    for (const auto& wait : candidate.ukeire.tiles) {
+        if (wait.remaining > 0) ++positive_waits;
+    }
+    if (tray_fully_visible && m.show > 0 && m.show >= positive_waits &&
+        m.show >= static_cast<int>(candidate.ukeire.tiles.size())) {
+        state.stage_ukeire_tiles_shown_for = candidate.tile;
+    }
     mark_stage_content(state, 2.0f * d);
 }
 

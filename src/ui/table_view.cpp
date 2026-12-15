@@ -274,7 +274,11 @@ void review_panel(AppController& app, TableUiState& state, ImVec2 size, ReviewLa
     const bool need_measure = !state.drawer_present || state.last_drawer_layout != layout ||
         std::abs(size.x - state.reader_width) >= 1.0f;
     if (state.restore_scroll || need_measure) ImGui::SetNextWindowScroll({0, state.review_scroll});
-    const float actual_scroll = render_coach_drawer(app, size.x, std::max(1.0f, size.y - y), first_read);
+    const TileId stage_ukeire_tile = (layout == ReviewLayout::SideOverlay || (bottom && state.sheet_expanded))
+        ? kInvalidTile
+        : state.stage_ukeire_tiles_shown_for;
+    const float actual_scroll = render_coach_drawer(
+        app, size.x, std::max(1.0f, size.y - y), first_read, stage_ukeire_tile);
     // Allow the new layout to measure its wrapped content before restoring. Otherwise the old
     // ScrollMax can clamp to an entirely different position. In a steady layout keep live scroll.
     if (!need_measure) state.review_scroll = actual_scroll;
@@ -391,6 +395,7 @@ void render_table_view(AppController& app) {
 
     AfterFrame action = AfterFrame::None;
     int river = -1;
+    state.stage_ukeire_tiles_shown_for = kInvalidTile;
     const bool reduced = review_open && ((bottom && stage_h < 460.0f * d) || (split && (stage_h < 520.0f * d || stage_w < 500.0f * d)));
     const bool classic = split && stage_w >= 660.0f * d && stage_h >= 620.0f * d;
     if (!full_review) {

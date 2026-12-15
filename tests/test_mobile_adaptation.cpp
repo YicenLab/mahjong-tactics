@@ -1337,3 +1337,47 @@ MT_TEST(review_layout_shows_candidates_and_balanced_proportions) {
         s.finish();
     }
 }
+
+MT_TEST(bottom_sheet_deduplicates_candidate_wait_tiles_until_expanded) {
+    Screen s({"PhoneDedupeWaits", 390, 844, 1.00f, PointerMode::Touch, ViewportClass::CompactPortrait});
+    s.app.start_puzzle_level("");
+    const auto hand = s.app.current_scenario().self_hand.to_sorted_tiles();
+    s.require(s.app.scene() == AppScene::MatchTable && s.app.is_curated_puzzle_active() && !hand.empty(),
+              "failed to start curated puzzle");
+    s.app.submit_discard(hand.front());
+    s.require(s.app.has_revealed(), "failed to reveal curated review");
+    s.inspect("##coach_drawer", 14);
+    const auto& cands = s.app.current_review().analysis.candidates;
+    const TileId best = s.app.current_review().analysis.best_combined_tile;
+    const auto it = std::find_if(cands.begin(), cands.end(), [best](const auto& c) { return c.tile == best; });
+    s.require(it != cands.end() && !it->ukeire.tiles.empty(), "curated puzzle best candidate lacks ukeire waits");
+    const std::string wait_count_token = "x" + std::to_string(it->ukeire.tiles.front().remaining);
+
+    s.click("##row_" + std::to_string(best), "##coach_drawer");
+    s.settle();
+    auto* tray = s.window("##ukeire_tray");
+    s.require(tray->DrawList && !tray->DrawList->VtxBuffer.empty() && tray->Size.y >= 46.0f,
+              "stage ukeire tray did not render visual waits");
+    auto* detail = s.window("##candidate_detail");
+    ImGui::ScrollToRectEx(detail->ParentWindow, detail->Rect(), ImGuiScrollFlags_KeepVisibleEdgeY);
+    s.inspect("##candidate_detail");
+    const float half_detail_h = detail->Size.y;
+    const auto detail_log = s.frame(true);
+    s.expect(detail_log.find(wait_count_token) == detail_log.npos,
+             "candidate_detail duplicated wait mini-tiles while stage tray already shows them",
+             detail_log);
+    s.expect(detail_log.find("打 " + tile_to_zh(best) + " · 有效进张") != detail_log.npos,
+             "candidate_detail missing summary heading when deduplicating mini-tiles");
+
+    s.click("###sheet_expand", "##review_panel");
+    s.settle();
+    detail = s.window("##candidate_detail");
+    ImGui::ScrollToRectEx(detail->ParentWindow, detail->Rect(), ImGuiScrollFlags_KeepVisibleEdgeY);
+    s.inspect("##candidate_detail");
+    const float expanded_detail_h = detail->Size.y;
+    const auto expanded_log = s.frame(true);
+    s.expect(expanded_log.find(wait_count_token) != expanded_log.npos && expanded_detail_h > half_detail_h + 30.0f,
+             "candidate_detail did not restore wait mini-tiles when bottom sheet expanded",
+             std::to_string(half_detail_h) + " -> " + std::to_string(expanded_detail_h));
+    s.finish();
+}

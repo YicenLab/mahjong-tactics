@@ -212,32 +212,36 @@ void candidate_notes(const DiscardCandidate& c) {
     if (!c.safety_note.empty()) wrapped(p.ink_secondary, "防守：" + c.safety_note);
 }
 
-void candidate_detail(const DiscardCandidate& c) {
+void candidate_detail(const DiscardCandidate& c, bool show_wait_tiles) {
     const auto& p = palette();
     begin_card("##candidate_detail", p.card_bg);
     heading("打 " + tile_to_zh(c.tile) + " · 有效进张 " + ukeire_count(c));
-    const float d = LayoutContext::current().density;
-    const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-    const float w = std::min(32.0f * d, available), spacing = 4.0f * d;
-    const int cols = std::max(1, static_cast<int>((available + spacing) / (w + spacing)));
-    int shown = 0;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, 2.0f * d));
-    for (const auto& u : c.ukeire.tiles) {
-        if (u.remaining <= 0) continue;
-        if (shown++ % cols != 0) ImGui::SameLine(0.0f, spacing);
-        ImGui::BeginGroup();
-        TileVisualOptions tile;
-        tile.width = w; tile.height = w * 1.4f;
-        tile.badge = u.is_good_shape ? TileBadge::GoodShape : TileBadge::None;
-        draw_tile_widget(("detail_wait_" + std::to_string(u.tile)).c_str(), u.tile, tile);
-        ImGui::PushFont(small_font());
-        ImGui::TextColored(p.ink_secondary, "x%d", u.remaining);
-        ImGui::PopFont();
-        ImGui::EndGroup();
+    if (show_wait_tiles) {
+        const float d = LayoutContext::current().density;
+        const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const float w = std::min(32.0f * d, available), spacing = 4.0f * d;
+        const int cols = std::max(1, static_cast<int>((available + spacing) / (w + spacing)));
+        int shown = 0;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, 2.0f * d));
+        for (const auto& u : c.ukeire.tiles) {
+            if (u.remaining <= 0) continue;
+            if (shown++ % cols != 0) ImGui::SameLine(0.0f, spacing);
+            ImGui::BeginGroup();
+            TileVisualOptions tile;
+            tile.width = w; tile.height = w * 1.4f;
+            tile.badge = u.is_good_shape ? TileBadge::GoodShape : TileBadge::None;
+            draw_tile_widget(("detail_wait_" + std::to_string(u.tile)).c_str(), u.tile, tile);
+            ImGui::PushFont(small_font());
+            ImGui::TextColored(p.ink_secondary, "x%d", u.remaining);
+            ImGui::PopFont();
+            ImGui::EndGroup();
+        }
+        ImGui::PopStyleVar();
+        if (shown == 0) wrapped(p.ink_secondary, "没有剩余有效进张");
+        ImGui::Spacing();
+    } else if (c.ukeire.remaining_count <= 0) {
+        wrapped(p.ink_secondary, "没有剩余有效进张");
     }
-    ImGui::PopStyleVar();
-    if (shown == 0) wrapped(p.ink_secondary, "没有剩余有效进张");
-    ImGui::Spacing();
     candidate_notes(c);
     end_card();
 }
@@ -323,7 +327,7 @@ void wide_candidate(AppController& app, const DiscardCandidate& c, bool user) {
     handle_candidate(app, c, clicked, !ctx.compact());
 }
 
-void render_candidates(AppController& app, const OfflineReview& rev, bool narrow) {
+void render_candidates(AppController& app, const OfflineReview& rev, bool narrow, TileId stage_ukeire_tile) {
     const auto& p = palette();
     const auto& ctx = LayoutContext::current();
     heading("候选出牌综合对比");
@@ -350,7 +354,7 @@ void render_candidates(AppController& app, const OfflineReview& rev, bool narrow
         if (narrow) {
             compact_candidate(app, c, user);
             // Use one snapshot to avoid opening the same child twice in a frame that switches rows.
-            if (c.tile == old_pin) candidate_detail(c);
+            if (c.tile == old_pin) candidate_detail(c, c.tile != stage_ukeire_tile);
         } else {
             wide_candidate(app, c, user);
         }
@@ -358,7 +362,7 @@ void render_candidates(AppController& app, const OfflineReview& rev, bool narrow
     if (!narrow) {
         ImGui::EndTable();
         for (const auto& c : rev.analysis.candidates) {
-            if (app.selected_candidate_tile == c.tile) { candidate_detail(c); break; }
+            if (app.selected_candidate_tile == c.tile) { candidate_detail(c, c.tile != stage_ukeire_tile); break; }
         }
     }
     if (rev.analysis.candidates.size() > 4) {
@@ -470,7 +474,8 @@ void render_ai(AppController& app) {
 
 } // namespace
 
-float render_coach_drawer(AppController& app, float drawer_width, float drawer_height, bool new_round) {
+float render_coach_drawer(AppController& app, float drawer_width, float drawer_height, bool new_round,
+                          TileId stage_ukeire_tile) {
     const auto& ctx = LayoutContext::current();
     const auto& p = palette();
     app.hovered_candidate_tile = kInvalidTile;
@@ -504,7 +509,7 @@ float render_coach_drawer(AppController& app, float drawer_width, float drawer_h
         if (sc.mode == DrillMode::Dingque || sc.mode == DrillMode::SwapThree || sc.mode == DrillMode::PengGangDecision || sc.mode == DrillMode::TenpaiSpeed) {
             render_special_report(sc, rev, narrow);
         } else {
-            render_candidates(app, rev, narrow);
+            render_candidates(app, rev, narrow, stage_ukeire_tile);
         }
         const float section_gap = ctx.viewport == ViewportClass::ExpandedDesktop ? 12.0f : 10.0f;
         if (!sc.curated_explanation.empty()) {

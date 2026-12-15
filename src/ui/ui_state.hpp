@@ -82,6 +82,7 @@ struct TableUiState {
     ReviewLayout last_drawer_layout = ReviewLayout::Split;
     float review_scroll = 0.0f;
     float reader_width = 0.0f;
+    TileId stage_ukeire_tiles_shown_for = kInvalidTile;
     int river = -1;
 };
 
