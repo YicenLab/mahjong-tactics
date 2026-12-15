@@ -124,7 +124,7 @@ float ui_scale();
 void apply_game_theme();
 // Pass the host's read-only <resource root>/data/fonts (not the working directory).
 // A desktop preset keeps installed faces first; mobile presets prefer the shipped subset.
-// MobileRetina rasterizes glyphs at raster_density (up to 2.20/s for CJK text, full density for tiles/display).
+// MobileRetina rasterizes glyphs up to native Retina density (3.60/s for CJK text, full density for tiles/display).
 FontSources load_chinese_fonts(float total_scale = 1.0f,
                                const std::vector<std::filesystem::path>& extra_scan_dirs = {},
                                const std::filesystem::path& bundled_font_dir = {},

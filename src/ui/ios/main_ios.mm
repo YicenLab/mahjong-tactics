@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 #include <imgui_impl_metal.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -191,6 +192,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
 @end
 
 @interface MTViewController : UIViewController <MTKViewDelegate>
+- (instancetype)initWithInitialScale:(CGFloat)initialScale;
 - (void)persistAppState;
 - (void)setRenderingPaused:(BOOL)paused;
 @end
@@ -198,9 +200,12 @@ void uncaught_objc_exception_handler(NSException* exception) {
 @implementation MTViewController {
     MTMetalView* _mtkView;
     id<MTLCommandQueue> _commandQueue;
+    id<MTLTexture> _fontAtlasBaseTexture;
+    id<MTLTexture> _fontAtlasTexture;
     std::unique_ptr<mt::AppController> _app;
     std::filesystem::path _assetRoot;
     std::filesystem::path _userdataRoot;
+    CGFloat _initialScale;
     float _appliedUserScale;
     float _appliedRasterScale;
     bool _lastOsDark;
@@ -211,11 +216,19 @@ void uncaught_objc_exception_handler(NSException* exception) {
     bool _hasLastFrameTime;
 }
 
+- (instancetype)initWithInitialScale:(CGFloat)initialScale {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _initialScale = initialScale;
+    }
+    return self;
+}
+
 - (void)loadView {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     _mtkView = [[MTMetalView alloc] initWithFrame:CGRectZero device:device];
     _mtkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _mtkView.autoResizeDrawable = YES;
+    _mtkView.autoResizeDrawable = NO;
     _mtkView.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
     _mtkView.depthStencilPixelFormat = MTLPixelFormatInvalid;
     _mtkView.preferredFramesPerSecond = 60;
@@ -223,6 +236,86 @@ void uncaught_objc_exception_handler(NSException* exception) {
     _mtkView.paused = YES;
     _mtkView.delegate = self;
     self.view = _mtkView;
+}
+
+- (void)syncRetinaScale {
+    if (!_mtkView) return;
+    UIScreen* screen = _mtkView.window.windowScene.screen;
+    if (!screen) return;
+    const CGFloat targetScale = (screen.nativeScale > 0.0) ? screen.nativeScale : screen.scale;
+    if (targetScale <= 0.0) return;
+    if (std::abs(_mtkView.contentScaleFactor - targetScale) > 0.01) {
+        _mtkView.contentScaleFactor = targetScale;
+        _mtkView.layer.contentsScale = targetScale;
+    }
+    const CGSize boundsSize = _mtkView.bounds.size;
+    if (boundsSize.width > 0.0 && boundsSize.height > 0.0) {
+        const CGSize expectedDrawable = CGSizeMake(
+            std::round(boundsSize.width * targetScale),
+            std::round(boundsSize.height * targetScale));
+        const CGSize curDrawable = _mtkView.drawableSize;
+        if (std::abs(curDrawable.width - expectedDrawable.width) > 0.5 ||
+            std::abs(curDrawable.height - expectedDrawable.height) > 0.5) {
+            _mtkView.drawableSize = expectedDrawable;
+        }
+    }
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self syncRetinaScale];
+}
+
+- (BOOL)uploadAlpha8FontTexture {
+    ImGuiIO& io = ImGui::GetIO();
+    _fontAtlasTexture = nil;
+    _fontAtlasBaseTexture = nil;
+    io.Fonts->SetTexID(0);
+
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsAlpha8(&pixels, &width, &height);
+    if (!pixels || width <= 0 || height <= 0) {
+        mt::ui::append_crash_log(_userdataRoot, "[Metal] GetTexDataAsAlpha8 returned empty atlas");
+        return ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
+    }
+
+    MTLTextureDescriptor* desc =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                                           width:static_cast<NSUInteger>(width)
+                                                          height:static_cast<NSUInteger>(height)
+                                                       mipmapped:NO];
+    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
+    desc.storageMode = MTLStorageModeShared;
+
+    id<MTLTexture> baseTex = [_mtkView.device newTextureWithDescriptor:desc];
+    if (!baseTex) {
+        mt::ui::append_crash_log(_userdataRoot, "[Metal] Failed to allocate R8Unorm font atlas texture");
+        return ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
+    }
+
+    [baseTex replaceRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(width), static_cast<NSUInteger>(height))
+               mipmapLevel:0
+                 withBytes:pixels
+               bytesPerRow:static_cast<NSUInteger>(width)];
+
+    const MTLTextureSwizzleChannels swizzle = MTLTextureSwizzleChannelsMake(
+        MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleRed);
+    id<MTLTexture> swizzledTex = [baseTex newTextureViewWithPixelFormat:MTLPixelFormatR8Unorm
+                                                            textureType:MTLTextureType2D
+                                                                 levels:NSMakeRange(0, 1)
+                                                                 slices:NSMakeRange(0, 1)
+                                                                swizzle:swizzle];
+    if (!swizzledTex) {
+        mt::ui::append_crash_log(_userdataRoot, "[Metal] Failed to create swizzled Alpha8 font texture view");
+        return ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
+    }
+
+    _fontAtlasBaseTexture = baseTex;
+    _fontAtlasTexture = swizzledTex;
+    io.Fonts->SetTexID(static_cast<ImTextureID>(reinterpret_cast<intptr_t>((__bridge void*)_fontAtlasTexture)));
+    return YES;
 }
 
 - (void)viewDidLoad {
@@ -274,9 +367,16 @@ void uncaught_objc_exception_handler(NSException* exception) {
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
 
+    // Create Metal pipeline/depth objects with tiny default font first to avoid a temporary RGBA32 atlas spike.
+    ImGui_ImplMetal_Init(_mtkView.device);
+    ImGui_ImplMetal_CreateDeviceObjects(_mtkView.device);
+    ImGui_ImplMetal_DestroyFontsTexture();
+
     _appliedUserScale = _app->config().ui_scale;
-    const CGFloat initialScale = (self.traitCollection.displayScale > 0.0) ? self.traitCollection.displayScale : 2.0;
-    _appliedRasterScale = std::clamp(static_cast<float>(initialScale), 1.0f, 3.0f);
+    const CGFloat initialScale = (_initialScale > 0.0)
+        ? _initialScale
+        : ((self.traitCollection.displayScale > 0.0) ? self.traitCollection.displayScale : 3.0);
+    _appliedRasterScale = std::clamp(static_cast<float>(initialScale), 1.0f, 3.5f);
     _lastOsDark = (self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleLight);
 
     mt::ui::initialize_host_theme_and_fonts(
@@ -284,8 +384,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
     _lastPaletteDark = mt::ui::palette().is_dark;
     [self setNeedsStatusBarAppearanceUpdate];
 
-    ImGui_ImplMetal_Init(_mtkView.device);
-    ImGui_ImplMetal_CreateDeviceObjects(_mtkView.device);
+    [self uploadAlpha8FontTexture];
     mt::ui::release_cpu_font_buffers(io);
 
     _mtkView.paused = NO;
@@ -305,6 +404,8 @@ void uncaught_objc_exception_handler(NSException* exception) {
         ImGui_ImplMetal_Shutdown();
         ImGui::DestroyContext();
     }
+    _fontAtlasTexture = nil;
+    _fontAtlasBaseTexture = nil;
 }
 
 - (void)persistAppState {
@@ -366,12 +467,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
     // Never submit Metal GPU work while backgrounded; iOS kills apps touching Metal in background.
     if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
 
-    if (view.window && view.window.windowScene && view.window.windowScene.screen) {
-        const CGFloat nativeScale = view.window.windowScene.screen.scale;
-        if (nativeScale > 0.0 && std::abs(view.contentScaleFactor - nativeScale) > 0.01) {
-            view.contentScaleFactor = nativeScale;
-        }
-    }
+    [self syncRetinaScale];
 
     const CGSize boundsSize = view.bounds.size;
     const CGSize drawableSize = view.drawableSize;
@@ -392,7 +488,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
             }
             _lastFrameTime = now;
 
-            const float fbScale = std::clamp(static_cast<float>(drawableSize.width / boundsSize.width), 1.0f, 3.0f);
+            const float fbScale = std::clamp(static_cast<float>(drawableSize.width / boundsSize.width), 1.0f, 3.5f);
             io.DisplaySize = ImVec2(static_cast<float>(boundsSize.width), static_cast<float>(boundsSize.height));
             io.DisplayFramebufferScale = ImVec2(
                 static_cast<float>(drawableSize.width / boundsSize.width),
@@ -400,7 +496,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
 
             // MobileRetina avoids external directory scanning, so ui_scale or framebuffer scale changes rebuild fonts.
             if (std::abs(_app->config().ui_scale - _appliedUserScale) > 0.01f ||
-                std::abs(fbScale - _appliedRasterScale) > 0.1f) {
+                std::abs(fbScale - _appliedRasterScale) > 0.05f) {
                 _appliedUserScale = _app->config().ui_scale;
                 _appliedRasterScale = fbScale;
                 ImGui_ImplMetal_DestroyFontsTexture();
@@ -410,7 +506,7 @@ void uncaught_objc_exception_handler(NSException* exception) {
                                            mt::ui::FontProfile::MobileRetina,
                                            _appliedRasterScale);
                 mt::ui::apply_game_theme();
-                ImGui_ImplMetal_CreateFontsTexture(_mtkView.device);
+                [self uploadAlpha8FontTexture];
                 mt::ui::release_cpu_font_buffers(io);
                 _activeAnimFrames = 30;
             }
@@ -425,6 +521,19 @@ void uncaught_objc_exception_handler(NSException* exception) {
 
             ImGui_ImplMetal_NewFrame(passDesc);
             ImGui::NewFrame();
+
+            // ImGui::NewFrame resets InitialFringeScale to 1.0; apply 1-physical-pixel AA fringe for Retina sharp edges.
+            const float invFbScale = 1.0f / std::max(1.0f, fbScale);
+            ImGuiStyle& st = ImGui::GetStyle();
+            st.CurveTessellationTol = 1.25f * invFbScale;
+            st.CircleTessellationMaxError = 0.30f * invFbScale;
+            if (ImDrawListSharedData* shared = ImGui::GetDrawListSharedData()) {
+                shared->InitialFringeScale = invFbScale;
+                shared->CurveTessellationTol = st.CurveTessellationTol;
+                shared->SetCircleTessellationMaxError(st.CircleTessellationMaxError);
+            }
+            if (ImDrawList* bgList = ImGui::GetBackgroundDrawList()) bgList->_FringeScale = invFbScale;
+            if (ImDrawList* fgList = ImGui::GetForegroundDrawList()) fgList->_FringeScale = invFbScale;
 
             const UIEdgeInsets ei = view.safeAreaInsets;
             const mt::ui::SafeInsets safeInsets{
@@ -492,7 +601,9 @@ void uncaught_objc_exception_handler(NSException* exception) {
     if (![scene isKindOfClass:[UIWindowScene class]]) return;
     UIWindowScene* windowScene = (UIWindowScene*)scene;
     self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
-    self.rootController = [[MTViewController alloc] init];
+    UIScreen* screen = windowScene.screen;
+    const CGFloat initScale = (screen.nativeScale > 0.0) ? screen.nativeScale : screen.scale;
+    self.rootController = [[MTViewController alloc] initWithInitialScale:initScale];
     self.window.rootViewController = self.rootController;
     [self.window makeKeyAndVisible];
 }

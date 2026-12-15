@@ -253,10 +253,21 @@ MT_TEST(ui_mobile_retina_bundled_faces_fit_metal_budget) {
             std::cout << "  [MobileRetinaFontAtlas @" << scale << "x d=" << density << "] "
                       << atlas->TexWidth << "x" << atlas->TexHeight << '\n';
             MT_ASSERT(atlas->TexWidth > 0 && atlas->TexWidth <= 8192);
-            MT_ASSERT(atlas->TexHeight > 0 && atlas->TexHeight <= 4096);
+            MT_ASSERT(atlas->TexHeight > 0 && atlas->TexHeight <= 8192);
+            unsigned char* alpha8_pixels = nullptr;
+            int alpha8_w = 0;
+            int alpha8_h = 0;
+            atlas->GetTexDataAsAlpha8(&alpha8_pixels, &alpha8_w, &alpha8_h);
+            MT_ASSERT(alpha8_pixels != nullptr);
+            MT_ASSERT_EQ(alpha8_w, atlas->TexWidth);
+            MT_ASSERT_EQ(alpha8_h, atlas->TexHeight);
             const auto& f = fonts();
             MT_ASSERT(f.body != nullptr && f.body->IsLoaded());
             MT_ASSERT(f.body->FontSize == std::round(19.0f * scale));
+            if (scale == 1.0f && density == 3.0f) {
+                MT_ASSERT(f.body->Sources != nullptr);
+                MT_ASSERT(std::abs(f.body->Sources->RasterizerDensity - 3.0f) < 0.01f);
+            }
         }
     }
 }

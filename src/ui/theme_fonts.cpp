@@ -196,9 +196,9 @@ FontSources load_chinese_fonts(float total_scale, const std::vector<std::filesys
     const bool mobile = is_mobile_profile(profile);
     // Use one capped size for native widgets and manual DrawList text, so their measurements agree.
     const float s = std::clamp(total_scale, 0.85f, mobile ? 1.45f : 2.20f);
-    // Keep logical FontSize in points while rasterizing crisp pixels for Retina displays within the 8192x4096 budget.
-    const float rd = (profile == FontProfile::MobileRetina) ? std::clamp(raster_density, 1.0f, 3.0f) : 1.0f;
-    const float text_rd = (profile == FontProfile::MobileRetina) ? std::clamp(rd, 1.0f, 2.20f / s) : 1.0f;
+    // Keep logical FontSize in points while rasterizing native Retina pixels within the 8192x8192 Alpha8 budget.
+    const float rd = (profile == FontProfile::MobileRetina) ? std::clamp(raster_density, 1.0f, 3.5f) : 1.0f;
+    const float text_rd = (profile == FontProfile::MobileRetina) ? std::clamp(rd, 1.0f, 3.60f / s) : 1.0f;
     const float hi_rd = (profile == FontProfile::MobileRetina) ? rd : 1.0f;
     theme_detail::set_ui_scale(s);
     io.Fonts->TexDesiredWidth =
