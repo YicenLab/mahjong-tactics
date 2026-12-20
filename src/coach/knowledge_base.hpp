@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mt {
@@ -30,17 +31,31 @@ struct KbConfig {
     std::filesystem::path general_builtin_dir = "data/builtin_kb";
 };
 
+enum class KbFlashcardMode : uint8_t {
+    Auto = 0,
+    QaOnly = 1,
+    TableOnly = 2,
+    SummaryOnly = 3,
+    Off = 4
+};
+
 struct KbEntry {
     std::string id;
     KbLayer layer = KbLayer::PersonalBuiltin;
     std::string scope = "common"; // "personal", "common", "sichuan", ...
     std::string category;
-    std::string source_file;      // Basename e.g. "麻将口诀.md"
+    std::string deck_override;    // Optional explicit deck id ("deck_personal_tenpai" / "deck_personal_koujue" / "deck_builtin_*")
+    std::string source_file;      // Basename e.g. "00 雀理手札-川麻.md"
+    std::string lesson_title;     // Optional file-level display title (`<!-- mt: 课程=... -->`)
+    int lesson_order = 1000;      // Optional file-level sort order (`<!-- mt: 排序=... -->`)
+    std::string parent_heading;   // Optional parent `## ` chapter heading when split at `### ` leaf level
     std::string heading;          // Section title
     std::string summary;          // Concise core takeaway
     std::string body;             // Full markdown section text
     std::vector<std::string> tags;
+    std::vector<std::string> title_matched_tags; // Tags declared explicitly or matched in title/headings
     int priority = 50;
+    KbFlashcardMode flashcard_mode = KbFlashcardMode::Auto;
     bool flashcard_enabled = false;
 };
 
@@ -85,6 +100,18 @@ struct TableAuditRow {
 
 std::string kb_layer_badge(KbLayer layer, const std::string& scope = "");
 
+// Resolves a pure Chinese tag label (e.g. "对对胡转章", "单调将") or canonical English tag to the engine's canonical tag_id.
+std::string resolve_canonical_tag_id(std::string_view label);
+
+// Resolves a deck label (e.g. "核心牌型", "口诀策略", "新手入门", "通用进阶") to its canonical deck_id, or empty if unrecognized.
+std::string resolve_personal_deck_id(std::string_view label);
+
+// Strips leading section numbering (e.g. "1.1 ", "2.3.1 ", "一、") for semantic heading matching.
+std::string_view strip_heading_numbering(std::string_view heading);
+bool is_core_takeaway_heading(std::string_view heading);
+bool is_flashcards_heading(std::string_view heading);
+bool is_flashcard_block_marker(std::string_view trimmed_line);
+
 class KnowledgeBase {
 public:
     KnowledgeBase() = default;
@@ -113,8 +140,7 @@ private:
 
     void load_personal_dir(const std::filesystem::path& dir, KbLayer layer);
     void load_builtin_dir(const std::filesystem::path& dir, const std::string& scope);
-    void parse_personal_markdown(const std::filesystem::path& file, KbLayer layer);
-    void parse_builtin_markdown(const std::filesystem::path& file, const std::string& default_scope);
+    void parse_markdown_document(const std::filesystem::path& file, KbLayer layer, const std::string& default_scope);
 };
 
 } // namespace mt

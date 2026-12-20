@@ -139,6 +139,53 @@ struct RawBlock {
     bool nested = false;
 };
 
+bool is_html_comment_line(std::string_view line) {
+    return line.starts_with("<!--") && line.ends_with("-->");
+}
+
+std::string clean_mermaid_node(std::string_view raw) {
+    raw = trim(raw);
+    if (raw.empty()) return {};
+    const size_t open = raw.find_first_of("[(\"");
+    if (open != std::string_view::npos) {
+        const char oc = raw[open];
+        const char cc = (oc == '[') ? ']' : ((oc == '(') ? ')' : '"');
+        const size_t close = raw.rfind(cc);
+        if (close != std::string_view::npos && close > open + 1) {
+            raw = raw.substr(open + 1, close - open - 1);
+            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                raw = raw.substr(1, raw.size() - 2);
+            }
+            return normalize_line_breaks(trim(raw));
+        }
+    }
+    return normalize_line_breaks(raw);
+}
+
+std::string simplify_mermaid_line(std::string_view line) {
+    line = trim(line);
+    if (line.empty()) return {};
+    if (line.starts_with("flowchart") || line.starts_with("graph") ||
+        line.starts_with("subgraph") || line == "end" ||
+        line.starts_with("style ") || line.starts_with("classDef ") ||
+        line.starts_with("%%")) {
+        return {};
+    }
+    size_t arrow = line.find("-->");
+    size_t arrow_len = 3;
+    if (arrow == std::string_view::npos) {
+        arrow = line.find("->");
+        arrow_len = 2;
+    }
+    if (arrow != std::string_view::npos) {
+        const std::string lhs = clean_mermaid_node(line.substr(0, arrow));
+        const std::string rhs = clean_mermaid_node(line.substr(arrow + arrow_len));
+        if (!lhs.empty() && !rhs.empty()) return lhs + " → " + rhs;
+        return lhs.empty() ? rhs : lhs;
+    }
+    return clean_mermaid_node(line);
+}
+
 std::vector<BeginnerBlock> theory_blocks(const std::string& markdown) {
     using Kind = BeginnerBlockKind;
     std::vector<RawBlock> raw_blocks;
@@ -146,6 +193,8 @@ std::vector<BeginnerBlock> theory_blocks(const std::string& markdown) {
     std::string raw_line;
     bool skip_flashcards = false;
     bool separated = true;
+    bool in_fence = false;
+    bool in_mermaid = false;
 
     while (std::getline(input, raw_line)) {
         bool indented = false;
@@ -164,14 +213,55 @@ std::vector<BeginnerBlock> theory_blocks(const std::string& markdown) {
         if (leading_spaces >= 2) indented = true;
 
         const auto line = trim(raw_line);
+        if (line.starts_with("```")) {
+            if (!in_fence) {
+                in_fence = true;
+                const auto lang = trim(line.substr(3));
+                in_mermaid = (lang == "mermaid" || lang == "MERMAID");
+            } else {
+                in_fence = false;
+                in_mermaid = false;
+            }
+            separated = true;
+            continue;
+        }
+        if (in_fence) {
+            if (skip_flashcards || line.empty()) continue;
+            if (in_mermaid) {
+                std::string simplified = simplify_mermaid_line(line);
+                if (!simplified.empty()) {
+                    raw_blocks.push_back({Kind::Bullet, std::move(simplified), {}, false});
+                }
+            } else {
+                raw_blocks.push_back({Kind::Paragraph, std::string(line), {}, false});
+            }
+            separated = true;
+            continue;
+        }
         if (line.empty()) {
+            separated = true;
+            continue;
+        }
+        if (is_flashcard_block_marker(line)) {
+            skip_flashcards = true;
+            separated = true;
+            continue;
+        }
+        if (is_html_comment_line(line)) {
+            continue;
+        }
+        if (line.starts_with("#### ")) {
+            if (!skip_flashcards) {
+                raw_blocks.push_back({Kind::Subheading, std::string(trim(line.substr(5))), {}, true});
+            }
             separated = true;
             continue;
         }
         if (line.starts_with("### ")) {
             const auto heading = trim(line.substr(4));
-            skip_flashcards = heading == "记忆闪卡";
+            skip_flashcards = is_flashcards_heading(heading);
             if (!skip_flashcards) raw_blocks.push_back({Kind::Subheading, std::string(heading), {}, false});
+            separated = true;
             continue;
         }
         if (skip_flashcards) continue;
@@ -235,17 +325,7 @@ std::vector<BeginnerBlock> theory_blocks(const std::string& markdown) {
     return blocks;
 }
 
-std::string lesson_title(std::string_view source_file) {
-    constexpr std::pair<std::string_view, std::string_view> titles[] = {
-        {"00a_入门认牌与行牌.md", "认牌与行牌"},
-        {"00b_入门胡牌与听牌.md", "胡牌与听牌"},
-        {"00c_入门拆搭与攻守.md", "拆搭与攻守"},
-        {"00a_入门换三张定缺与血战.md", "川麻开局与血战"},
-        {"00b_入门番型杠分与流局.md", "川麻番型与结算"},
-    };
-    for (const auto& [filename, title] : titles) {
-        if (source_file == filename) return std::string(title);
-    }
+std::string lesson_title_from_filename(std::string_view source_file) {
     if (source_file.ends_with(".md")) source_file.remove_suffix(3);
     size_t i = 0;
     while (i < source_file.size() && source_file[i] >= '0' && source_file[i] <= '9') ++i;
@@ -259,21 +339,20 @@ std::string lesson_title(std::string_view source_file) {
 }
 
 bool entry_matches_deck(const KbEntry& entry, std::string_view deck_id) {
+    if (!entry.deck_override.empty()) {
+        return entry.deck_override == deck_id;
+    }
     if (deck_id == "deck_builtin_beginner") {
         return entry.layer == KbLayer::GeneralBuiltin && entry.category == "beginner";
     }
     if (deck_id == "deck_builtin_advanced") {
         return entry.layer == KbLayer::GeneralBuiltin && entry.category != "beginner";
     }
-    if (deck_id == "deck_personal_tenpai") {
-        return entry.layer != KbLayer::GeneralBuiltin &&
-               (entry.source_file.find("听牌") != std::string::npos ||
-                entry.source_file.find("必须记") != std::string::npos);
-    }
-    if (deck_id == "deck_personal_koujue") {
-        return entry.layer != KbLayer::GeneralBuiltin &&
-               entry.source_file.find("听牌") == std::string::npos &&
-               entry.source_file.find("必须记") == std::string::npos;
+    if (deck_id == "deck_personal_tenpai" || deck_id == "deck_personal_koujue") {
+        if (entry.layer == KbLayer::GeneralBuiltin) return false;
+        const bool is_tenpai_file = entry.source_file.find("听牌") != std::string::npos ||
+                                    entry.source_file.find("必须记") != std::string::npos;
+        return deck_id == "deck_personal_tenpai" ? is_tenpai_file : !is_tenpai_file;
     }
     return false;
 }
@@ -285,25 +364,8 @@ Suit parse_strict_suit_suffix(std::string_view suffix) {
     return Suit::None;
 }
 
-int lesson_sort_rank(std::string_view deck_id, std::string_view source_file) {
-    if (deck_id == "deck_builtin_advanced") {
-        constexpr std::string_view kAdvOrder[] = {
-            "01_孤立牌与五搭六搭进阶.md",
-            "02_复合形与多面听速查.md",
-            "03_一向听结构与改良策略.md",
-            "04_换三张博弈与情报反推.md",
-            "01_定缺决策树.md",
-            "08_川麻局势把握与缺门格局.md",
-            "05_碰杠收益与刮风下雨风控.md",
-            "03_川麻大番与转章策略.md",
-            "02_读牌河与筋壁防守.md",
-            "07_牌河进阶读牌与粗算精算.md",
-            "06_残局查大叫退税与海底防炮.md",
-        };
-        for (size_t i = 0; i < std::size(kAdvOrder); ++i) {
-            if (source_file == kAdvOrder[i]) return static_cast<int>(i);
-        }
-    } else if (deck_id == "deck_personal_koujue") {
+int legacy_lesson_fallback_rank(std::string_view deck_id, std::string_view source_file) {
+    if (deck_id == "deck_personal_koujue") {
         constexpr std::string_view kKoujueOrder[] = {
             "麻将口诀.md",
             "麻将选叫.md",
@@ -330,25 +392,30 @@ std::vector<TileId> parse_strict_tile_code(std::string_view code) {
         while (i < code.size() && (code[i] == ' ' || code[i] == '\t' || code[i] == '+')) ++i;
         if (i >= code.size()) break;
 
-        size_t end = i;
-        while (end < code.size() && code[end] != ' ' && code[end] != '\t' && code[end] != '+') ++end;
-        const std::string_view token = code.substr(i, end - i);
+        const size_t digits_start = i;
+        while (i < code.size() && code[i] >= '1' && code[i] <= '9') ++i;
+        if (i == digits_start) return {};
+        const std::string_view digits = code.substr(digits_start, i - digits_start);
 
-        size_t d = 0;
-        while (d < token.size() && token[d] >= '1' && token[d] <= '9') ++d;
-        if (d == 0 || d >= token.size()) return {};
+        // Tolerate optional spaces between digits and suit suffix (e.g. "34567 万 + 78 筒").
+        while (i < code.size() && (code[i] == ' ' || code[i] == '\t')) ++i;
+        if (i >= code.size()) return {};
 
-        const Suit suit = parse_strict_suit_suffix(token.substr(d));
+        size_t suit_end = i;
+        while (suit_end < code.size() && code[suit_end] != ' ' && code[suit_end] != '\t' && code[suit_end] != '+') {
+            ++suit_end;
+        }
+        const Suit suit = parse_strict_suit_suffix(code.substr(i, suit_end - i));
         if (suit == Suit::None) return {};
 
-        for (size_t k = 0; k < d; ++k) {
-            const TileId tid = make_tile(suit, token[k] - '0');
+        for (char ch : digits) {
+            const TileId tid = make_tile(suit, ch - '0');
             if (!is_valid_tile(tid) || counts[tid] >= 4) return {};
             ++counts[tid];
             tiles.push_back(tid);
             if (tiles.size() > 18) return {};
         }
-        i = end;
+        i = suit_end;
     }
     return tiles;
 }
@@ -404,27 +471,98 @@ bool deck_has_study_guide(std::string_view deck_id) {
 std::vector<BeginnerLesson> build_deck_lessons(const KnowledgeBase& kb, std::string_view deck_id) {
     if (!deck_has_study_guide(deck_id)) return {};
 
-    std::vector<BeginnerLesson> lessons;
+    std::vector<KbEntry> matched;
     for (const auto& entry : kb.all_entries()) {
-        if (!entry_matches_deck(entry, deck_id)) continue;
+        if (entry_matches_deck(entry, deck_id)) matched.push_back(entry);
+    }
+    if (matched.empty()) return {};
+
+    // When a personal deck comes from one consolidated master file with multiple `## ` chapters,
+    // promote each chapter (`parent_heading`) to its own navigable lesson tab.
+    bool split_by_chapter = false;
+    const bool is_personal_deck = (deck_id == "deck_personal_tenpai" || deck_id == "deck_personal_koujue");
+    if (is_personal_deck) {
+        const std::string& first_file = matched.front().source_file;
+        bool single_file = true;
+        std::vector<std::string> distinct_chapters;
+        for (const auto& e : matched) {
+            if (e.source_file != first_file) {
+                single_file = false;
+                break;
+            }
+            if (!e.parent_heading.empty() &&
+                std::ranges::find(distinct_chapters, e.parent_heading) == distinct_chapters.end()) {
+                distinct_chapters.push_back(e.parent_heading);
+            }
+        }
+        split_by_chapter = single_file && distinct_chapters.size() >= 2;
+    }
+
+    struct OrderedLesson {
+        BeginnerLesson lesson;
+        int order = 1000;
+    };
+    std::vector<OrderedLesson> ordered;
+    for (const auto& entry : matched) {
         auto blocks = theory_blocks(entry.body);
         if (blocks.empty()) continue;
 
-        auto lesson = std::ranges::find(lessons, entry.source_file, &BeginnerLesson::source_file);
-        if (lesson == lessons.end()) {
-            lessons.push_back({entry.source_file, lesson_title(entry.source_file), {}, {}, {}});
-            lesson = lessons.end() - 1;
+        const std::string resolved_file_title = !entry.lesson_title.empty()
+            ? entry.lesson_title
+            : lesson_title_from_filename(entry.source_file);
+        const auto preamble_title = [&]() -> std::string {
+            if (entry.body.find("开篇速记导览") != std::string::npos) return "速记导览";
+            return resolved_file_title;
+        };
+        const std::string key = split_by_chapter
+            ? (entry.source_file + "#" + (entry.parent_heading.empty() ? std::string("总览") : entry.parent_heading))
+            : entry.source_file;
+        const std::string title = split_by_chapter
+            ? (entry.parent_heading.empty() ? preamble_title() : entry.parent_heading)
+            : resolved_file_title;
+
+        auto item = std::ranges::find_if(ordered, [&](const OrderedLesson& ol) {
+            return ol.lesson.source_file == key;
+        });
+        if (item == ordered.end()) {
+            ordered.push_back({{key, title, {}, {}, {}}, entry.lesson_order});
+            item = ordered.end() - 1;
+        } else {
+            item->order = std::min(item->order, entry.lesson_order);
         }
-        lesson->topics.push_back({entry.heading, std::move(blocks)});
+        item->lesson.topics.push_back({entry.heading, std::move(blocks)});
     }
 
-    if (lessons.empty()) return lessons;
-    std::stable_sort(lessons.begin(), lessons.end(), [&](const BeginnerLesson& a, const BeginnerLesson& b) {
-        return lesson_sort_rank(deck_id, a.source_file) < lesson_sort_rank(deck_id, b.source_file);
-    });
+    if (ordered.empty()) return {};
+    if (!split_by_chapter) {
+        std::stable_sort(ordered.begin(), ordered.end(), [&](const OrderedLesson& a, const OrderedLesson& b) {
+            if (a.order != b.order) return a.order < b.order;
+            return legacy_lesson_fallback_rank(deck_id, a.lesson.source_file) <
+                   legacy_lesson_fallback_rank(deck_id, b.lesson.source_file);
+        });
+    }
+    std::vector<BeginnerLesson> lessons;
+    lessons.reserve(ordered.size());
+    for (auto& ol : ordered) lessons.push_back(std::move(ol.lesson));
     for (auto& card : kb.extract_seed_flashcards()) {
         if (card.deck_id != deck_id) continue;
-        auto lesson = std::ranges::find(lessons, card.source_doc, &BeginnerLesson::source_file);
+        auto lesson = lessons.end();
+        if (split_by_chapter) {
+            for (auto it = lessons.begin(); it != lessons.end(); ++it) {
+                const bool topic_owns_card = std::ranges::any_of(it->topics, [&](const BeginnerTopic& t) {
+                    return card.title == t.heading ||
+                           (card.title.size() > t.heading.size() &&
+                            card.title.starts_with(t.heading) &&
+                            card.title.substr(t.heading.size()).starts_with(" · "));
+                });
+                if (topic_owns_card) {
+                    lesson = it;
+                    break;
+                }
+            }
+        } else {
+            lesson = std::ranges::find(lessons, card.source_doc, &BeginnerLesson::source_file);
+        }
         if (lesson != lessons.end()) {
             auto q_samples = extract_tile_samples(card.question, false);
             card.question = plain_text(card.question);

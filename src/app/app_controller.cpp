@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <random>
+#include <unordered_set>
 
 namespace mt {
 
@@ -121,14 +122,169 @@ void AppController::reload_puzzle_bank() {
 void AppController::seed_flashcards_if_missing() {
     if (!deck_repo_) return;
     deck_repo_->ensure_default_decks();
+
+    // Sync personal deck display titles with single-file personal notes when applicable,
+    // falling back to generic labels for multi-file snapshots.
+    auto strip_doc_title = [](std::string_view filename) -> std::string {
+        if (filename.ends_with(".md")) filename.remove_suffix(3);
+        size_t i = 0;
+        while (i < filename.size() && filename[i] >= '0' && filename[i] <= '9') ++i;
+        if (i > 0) {
+            if (i < filename.size() && filename[i] >= 'a' && filename[i] <= 'z') ++i;
+            if (i < filename.size() && (filename[i] == '_' || filename[i] == ' ')) {
+                filename.remove_prefix(i + 1);
+            }
+        }
+        while (!filename.empty() && filename.front() == ' ') filename.remove_prefix(1);
+        while (!filename.empty() && filename.back() == ' ') filename.remove_suffix(1);
+        return std::string(filename);
+    };
+
+    std::unordered_set<std::string> tenpai_files;
+    std::unordered_set<std::string> koujue_files;
+    for (const auto& e : kb_.all_entries()) {
+        if (e.layer == KbLayer::GeneralBuiltin || e.source_file.empty()) continue;
+        const std::string resolved_deck = !e.deck_override.empty()
+            ? e.deck_override
+            : ((e.source_file.find("听牌") != std::string::npos ||
+                e.source_file.find("必须记") != std::string::npos)
+                   ? "deck_personal_tenpai"
+                   : "deck_personal_koujue");
+        if (resolved_deck == "deck_personal_tenpai") tenpai_files.insert(e.source_file);
+        else if (resolved_deck == "deck_personal_koujue") koujue_files.insert(e.source_file);
+    }
+
+    const bool same_single_master =
+        tenpai_files.size() == 1 && koujue_files.size() == 1 && *tenpai_files.begin() == *koujue_files.begin();
+    auto sync_personal_deck_label = [&](const std::string& deck_id,
+                                        const std::unordered_set<std::string>& files,
+                                        const char* fallback_name,
+                                        const char* fallback_desc,
+                                        const char* shared_suffix) {
+        std::string desired_name = fallback_name;
+        std::string desired_desc = fallback_desc;
+        if (files.size() == 1) {
+            const std::string doc_name = strip_doc_title(*files.begin());
+            if (!doc_name.empty()) {
+                desired_name = same_single_master ? (doc_name + shared_suffix) : doc_name;
+                desired_desc = "源自《" + doc_name + "》个人手札讲义与闪卡";
+            }
+        }
+        for (auto deck : deck_repo_->list_decks()) {
+            if (deck.uuid != deck_id) continue;
+            if (deck.name != desired_name || deck.description != desired_desc) {
+                deck.name = desired_name;
+                deck.description = desired_desc;
+                deck_repo_->upsert_deck(deck);
+            }
+            break;
+        }
+    };
+    sync_personal_deck_label("deck_personal_tenpai", tenpai_files,
+                             "雀理手札 · 牌效与牌型", "个人手札：拆搭、必记牌型、多面听与进阶选叫", " · 牌效与牌型");
+    sync_personal_deck_label("deck_personal_koujue", koujue_files,
+                             "雀理手札 · 博弈与算牌", "个人手札：阶段攻防、盯防控牌、算牌与期望策略", " · 博弈与算牌");
+
     auto seeds = kb_.extract_seed_flashcards();
+    std::unordered_set<std::string> active_personal_uuids;
+    std::unordered_set<std::string> active_builtin_uuids;
+    std::unordered_set<std::string> active_builtin_docs;
+    for (const auto& card : seeds) {
+        if (card.source_layer == CardSourceLayer::PersonalKb) {
+            active_personal_uuids.insert(card.uuid);
+        } else if (card.source_layer == CardSourceLayer::BuiltinKb) {
+            active_builtin_uuids.insert(card.uuid);
+            if (!card.source_doc.empty()) active_builtin_docs.insert(card.source_doc);
+        }
+    }
+
+    const auto existing_snapshot = deck_repo_->list_cards("");
+    auto seed_entry_prefix = [](const std::string& uuid) -> std::string {
+        if (uuid.rfind("seed_b_", 0) != 0) return {};
+        const size_t last_us = uuid.rfind('_');
+        if (last_us == std::string::npos || last_us <= 7) return {};
+        return uuid.substr(0, last_us + 1);
+    };
+
     for (const auto& card : seeds) {
         auto existing = deck_repo_->get_card(card.uuid);
         if (!existing.has_value()) {
-            deck_repo_->upsert_card(card);
-        } else if (!card.ruleset_scope.empty() && existing->ruleset_scope != card.ruleset_scope) {
-            existing->ruleset_scope = card.ruleset_scope;
-            deck_repo_->upsert_card(*existing);
+            // Losslessly migrate legacy global-seq builtin seed cards (seed_b_<id>_<old_seq>)
+            // to stable per-entry UUIDs (seed_b_<id>_<local_idx>) while preserving SRS progress.
+            if (card.source_layer == CardSourceLayer::BuiltinKb) {
+                const std::string prefix = seed_entry_prefix(card.uuid);
+                if (!prefix.empty()) {
+                    for (const auto& old_card : existing_snapshot) {
+                        if (old_card.source_layer != CardSourceLayer::BuiltinKb) continue;
+                        if (old_card.uuid == card.uuid || active_builtin_uuids.count(old_card.uuid) > 0) continue;
+                        if (old_card.deck_id != card.deck_id) continue;
+                        if (old_card.uuid.rfind(prefix, 0) != 0) continue;
+                        if (old_card.question != card.question) continue;
+                        auto migrated_prog = deck_repo_->get_progress(old_card.uuid);
+                        deck_repo_->upsert_card(card);
+                        if (migrated_prog.repetitions > 0 || migrated_prog.correct_count > 0 || migrated_prog.wrong_count > 0) {
+                            migrated_prog.card_uuid = card.uuid;
+                            deck_repo_->save_progress(migrated_prog);
+                        }
+                        deck_repo_->remove_card(old_card.uuid);
+                        existing = deck_repo_->get_card(card.uuid);
+                        break;
+                    }
+                }
+            }
+            if (!existing.has_value()) {
+                deck_repo_->upsert_card(card);
+            }
+        } else {
+            const bool content_changed =
+                existing->deck_id != card.deck_id ||
+                existing->title != card.title ||
+                existing->hand_code != card.hand_code ||
+                existing->question != card.question ||
+                existing->answer_tiles != card.answer_tiles ||
+                existing->answer_text != card.answer_text ||
+                existing->source_doc != card.source_doc ||
+                existing->tags != card.tags ||
+                (!card.ruleset_scope.empty() && existing->ruleset_scope != card.ruleset_scope);
+            if (content_changed) {
+                existing->deck_id = card.deck_id;
+                existing->title = card.title;
+                existing->hand_code = card.hand_code;
+                existing->question = card.question;
+                existing->answer_tiles = card.answer_tiles;
+                existing->answer_text = card.answer_text;
+                existing->source_doc = card.source_doc;
+                existing->tags = card.tags;
+                if (!card.ruleset_scope.empty()) existing->ruleset_scope = card.ruleset_scope;
+                existing->updated_at = card.updated_at;
+                deck_repo_->upsert_card(*existing);
+            }
+        }
+    }
+
+    // Prune unreviewed stale seed cards that no longer exist in loaded docs,
+    // while strictly preserving any card the user has already reviewed (repetitions > 0).
+    const auto all_cards = deck_repo_->list_cards("");
+    for (const auto& card : all_cards) {
+        if (kb_.diagnostics().personal_entry_count > 0 && card.source_layer == CardSourceLayer::PersonalKb) {
+            const bool is_personal_seed =
+                card.uuid.rfind("seed_p_", 0) == 0 ||
+                card.uuid.rfind("seed_pt_", 0) == 0 ||
+                card.uuid.rfind("seed_pq_", 0) == 0;
+            if (!is_personal_seed || active_personal_uuids.count(card.uuid) > 0) continue;
+            if (deck_repo_->get_progress(card.uuid).repetitions == 0) {
+                deck_repo_->remove_card(card.uuid);
+            }
+        } else if (kb_.diagnostics().general_entry_count > 0 && card.source_layer == CardSourceLayer::BuiltinKb) {
+            const bool is_builtin_seed =
+                card.uuid.rfind("seed_b_", 0) == 0 ||
+                card.uuid.rfind("seed_bt_", 0) == 0 ||
+                card.uuid.rfind("seed_bs_", 0) == 0;
+            if (!is_builtin_seed || active_builtin_uuids.count(card.uuid) > 0) continue;
+            if (!card.source_doc.empty() && active_builtin_docs.count(card.source_doc) == 0) continue;
+            if (deck_repo_->get_progress(card.uuid).repetitions == 0) {
+                deck_repo_->remove_card(card.uuid);
+            }
         }
     }
 }

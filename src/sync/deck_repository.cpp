@@ -137,6 +137,8 @@ void LocalJsonDeckRepository::ensure_default_decks() {
             decks_[id] = std::move(d);
         } else if (it->second.description.find("A7-雀神") != std::string::npos ||
                    it->second.name.rfind("个人笔记 · ", 0) == 0 ||
+                   it->second.name == "雀理手札 · 听牌与复合形" ||
+                   it->second.name == "雀理手札 · 口诀与选叫" ||
                    it->second.name == "通用进阶 · 川麻与牌理" ||
                    it->second.description.find("定缺") != std::string::npos ||
                    it->second.description.find("川麻开局") != std::string::npos) {
@@ -145,8 +147,8 @@ void LocalJsonDeckRepository::ensure_default_decks() {
             it->second.description = desc;
         }
     };
-    ensure("deck_personal_tenpai", "雀理手札 · 听牌与复合形", "源自《00 听牌牌型》与《麻将必须记牌型》", CardSourceLayer::PersonalKb);
-    ensure("deck_personal_koujue", "雀理手札 · 口诀与选叫", "源自《麻将口诀》《麻将选叫》《盯防对象》", CardSourceLayer::PersonalKb);
+    ensure("deck_personal_tenpai", "雀理手札 · 牌效与牌型", "个人手札：拆搭、必记牌型、多面听与进阶选叫", CardSourceLayer::PersonalKb);
+    ensure("deck_personal_koujue", "雀理手札 · 博弈与算牌", "个人手札：阶段攻防、盯防控牌、算牌与期望策略", CardSourceLayer::PersonalKb);
     ensure("deck_builtin_advanced", "通用进阶 · 牌理与实战", "源自内置《通用进阶知识库》牌效、构筑与实战策略闪卡", CardSourceLayer::BuiltinKb);
     ensure("deck_builtin_beginner", "麻将基础 · 新手入门", "认牌、摸打、胡牌、听牌与当前玩法基础规则", CardSourceLayer::BuiltinKb);
     ensure("deck_user_mistakes", "我的实战错题本", "练习中一键收藏的实战何切与局势错题", CardSourceLayer::UserMistake);
@@ -223,6 +225,13 @@ void LocalJsonDeckRepository::upsert_card(const MemoryCard& card) {
         p.card_uuid = card.uuid;
         progress_[card.uuid] = p;
     }
+}
+
+bool LocalJsonDeckRepository::remove_card(const std::string& card_uuid) {
+    if (card_uuid.empty()) return false;
+    const size_t erased = cards_.erase(card_uuid);
+    progress_.erase(card_uuid);
+    return erased > 0;
 }
 
 void LocalJsonDeckRepository::save_progress(const ReviewProgress& progress) {

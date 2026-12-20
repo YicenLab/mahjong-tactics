@@ -23,6 +23,7 @@ public:
 
     virtual void upsert_deck(const StudyDeck& deck) = 0;
     virtual void upsert_card(const MemoryCard& card) = 0;
+    virtual bool remove_card(const std::string& card_uuid) = 0;
     virtual void save_progress(const ReviewProgress& progress) = 0;
 
     virtual std::vector<MemoryCard> due_cards(const std::string& deck_id = "", int64_t now_sec = 0) const = 0;
@@ -52,6 +53,7 @@ public:
 
     void upsert_deck(const StudyDeck& deck) override;
     void upsert_card(const MemoryCard& card) override;
+    bool remove_card(const std::string& card_uuid) override;
     void save_progress(const ReviewProgress& progress) override;
 
     std::vector<MemoryCard> due_cards(const std::string& deck_id = "", int64_t now_sec = 0) const override;
