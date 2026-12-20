@@ -1,6 +1,6 @@
 # 雀理破局（Mahjong Tactics）平板与手机多端适配设计文档
 
-本文档基于当前仓库源码与构建配置，定义雀理破局（mahjong-tactics）从 Windows 桌面端向平板（Windows 触屏平板、iPad、Android 平板）与手机（iOS、Android、移动端 Web PWA）演进的多端适配技术方案。所有布局规范、跨平台抽象与验证标准均严格遵守项目根目录下 AGENTS.md 定义的编译期单向依赖、零日本麻将术语、全矢量绘制与无障碍可读性约束。
+本文档记录雀理破局（mahjong-tactics）从 Windows 桌面端向多桌面、平板（Windows 触屏平板、iPad、Android 平板）与手机（iOS、Android、移动端 Web PWA）演进的多端适配技术方案。第一至八节保留了改造起步阶段的架构审计、布局规范与演进路线设计，当前最新落地进展与待验收边界以第九节为准。所有布局规范、跨平台抽象与验证标准均严格遵守项目根目录下 AGENTS.md 定义的编译期单向依赖、零日本麻将术语、全矢量绘制与无障碍可读性约束。
 
 ## 一、适配目标与设备分级矩阵
 
@@ -293,19 +293,18 @@ AppController 与 AppConfig 已采用 app_root_ 解耦读写路径，在移动�
    - 严禁修改 data/personal_kb/ 只读目录内容；
    - 全部新增文案、文档与测试样例严禁引入任何日本麻将术语；
    - 桌面端 1280x800 及以上标准分辨率下的既有视觉品质、主题质感与空闲休眠功耗特性不得回退；
-   - 每次修改 C++ 源码或 CMakeLists.txt 后，均须通过 MSVC Release（/W4 /utf-8）与 MinGW GCC（-Wall -Wextra -Wpedantic）双工具链 0 警告编译与 ctest 全部用例验证。
+   - 每次修改 C++ 源码或 CMakeLists.txt 后，均须通过 Windows MSVC Release（/W4 /utf-8）与 Linux/CI GCC/Clang（-Wall -Wextra -Wpedantic）0 警告编译与 ctest 全部用例验证。
 
 ## 九、实施状态与后续验收
 
-### 9.1 已落地的共同界面
+### 9.1 已落地的跨端界面与平台能力
 
-- Windows 客户端与共用的 Dear ImGui 视图已使用统一逻辑断点和输入判定。窄屏牌桌双排行牌，平板竖屏采用底部抽屉，横屏矮窗采用右侧覆盖，桌面维持左右分栏。底部复盘可用按钮或拖动手柄切换高度；候选支持点击锁定，牌河支持逐巡查阅。
-- 所有复盘布局都在顶部固定「返回题目」。收起后题面恢复可用空间，右上角显示「查看复盘」；保留本题成绩、「最优」「你选」、进张提示和锁定候选，重开复盘时恢复阅读位置。矮窗放不下可读的题面和复盘时改为单页切换，不残留窄条。
-- 底部或右侧覆盖式复盘可点露出的题面空白处收起，拖动不触发；桌面左右并排时只用按钮或 `Esc` 收起，不干扰对照。`Esc` 在复盘已收起时沿用暂停快捷键。缩放或旋转不会重开已收起的复盘；新题答完仍自动展开复盘。
-- 大厅、设置与规则、摆牌与验算、题库、道场及讲义可响应窗口和字体变化。触屏默认两次点按出牌，拖动不激活没有完整点按的关卡或手牌。宽度不足以九列容纳 44px 热区时，两种选牌板改用 5+4。
-- `data/fonts` 已提供带 SIL OFL 的 Tactics Sans SC 常规与粗体子集。桌面优先使用系统字库；移动预设优先随包字库并限制图集宽高。六档无头矩阵覆盖渲染尺寸、滚动边界、控件坐标点按/拖动和模拟安全区。
+- 统一响应式界面层：全部共用 Dear ImGui 视图已接入 `LayoutContext` 逻辑断点与 `PointerMode` 输入判定。窄屏牌桌支持 7+7 双排行牌，竖屏平板与手机采用底部抽屉，横屏矮窗采用右侧覆盖或单页切换，桌面维持左右分栏；候选行支持点击锁定预览，牌河支持逐巡查阅。
+- 复盘双态与触控防误触：所有复盘布局顶部固定「返回题目」，收起后右上角显示「查看复盘」并完整保留作答、标记、进张提示与阅读位置。触屏默认开启二次点按出牌（`confirm_before_touch_discard`），拖动不误触手牌或关卡卡片；两种 3x9 选牌板在窄屏自动折为 5+4 排布。
+- 随包字库与无头回归矩阵：`data/fonts/` 已提供带 SIL OFL 1.1 许可的 Tactics Sans SC 常规与粗体子集。桌面默认优先系统字库，移动预设（`Mobile4096` / `MobileRetina`）优先随包字库并约束图集纹理预算。`mt_ui_tests` 已覆盖六档视口的渲染尺寸、滚动边界、触控点按/拖动与模拟安全区校验。
+- Linux 与 iOS 原生宿主及打包：已交付 Linux Ubuntu/Debian GNOME 宿主（`src/ui/main_linux.cpp`，SDL2 + OpenGL3）及 iOS 原生宿主（`src/ui/ios/main_ios.mm`，UIKit + Metal）。iOS 端已接入 `safeAreaInsets` 安全区、`UIKeyInput` 软键盘联动、Apple `NSURLSession` AI 流式请求（`src/coach/ai_http_apple.mm`）、沙盒 `Documents/userdata/` 读写分离（同步开放 `personal_kb/` 与 `puzzles/` 供「文件」App 访问）、退入后台即时落盘与渲染暂停，并通过 `.github/workflows/ios-package.yml` 自动产出 arm64 未签名包 `mahjong-tactics-ios-unsigned.ipa`。
 
-### 9.2 尚未交付的实机能力
+### 9.2 尚未交付的能力与实机验收项
 
-- M3 的跨平台图形宿主、系统网络流、沙盒存储与生命周期接线，以及 M4 的 Android、iOS、Web 打包尚未执行。`SafeInsets` 已有共享输入接口；当前 Win32 客户区无需提供刘海屏或系统手势条边距。
-- 无头测试与离屏绘制不替代真实设备验收：仍需在 Windows 触屏设备验证触摸与 DPI 切换，并择定移动载体后验证软键盘、后台持久化、旋转和离线分发。
+- Android NDK 宿主打包与 WebAssembly / PWA 路线尚未实施；iOS 尚未接入应用商店正式签名与 TestFlight 分发（当前提供未签名 IPA 供个人 Apple ID 侧载）。
+- 无头测试与离屏绘制不替代真机验收：仍需在 Windows 触屏平板实测触摸与动态 DPI 切换，并在 iPhone / iPad 真机端到端复核横竖屏旋转、安全区边距、中文拼音 IME 上屏、退后台持久化与离线飞行模式体验。
