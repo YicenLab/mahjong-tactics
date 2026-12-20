@@ -380,6 +380,9 @@ MT_TEST(puzzle_bank_lobby_to_table_focus_hint_and_narrow_viewport) {
         table_txt = render_scene_frame(app, [](AppController& a) { ui::render_table_view(a); });
     }
     MT_ASSERT(table_txt.find("精选题解") != std::string::npos);
+    MT_ASSERT(table_txt.find("牌型拆解") != std::string::npos);
+    MT_ASSERT(table_txt.find("最优思路") != std::string::npos);
+    MT_ASSERT(table_txt.find("误手对比") != std::string::npos);
     MT_ASSERT(active_window_with("/##puzzle_note_card") != nullptr);
 }
 
@@ -467,4 +470,88 @@ MT_TEST(winc_ink_and_dusk_violet_themes_render_floating_island_backdrop) {
     }
 
     ui::set_theme("indigo_night");
+}
+
+MT_TEST(quick_note_callout_and_overview_guide_render_cleanly_at_narrow_scale) {
+    using namespace mt;
+    CourseTestDirectory scratch;
+    const auto source_root = AppConfig::utf8_to_path(MT_SOURCE_DIR);
+    const auto synth_personal = scratch.root / "userdata/personal_kb";
+    std::filesystem::create_directories(synth_personal);
+    {
+        std::ofstream ofs(synth_personal / AppConfig::utf8_to_path("00 雀理牌效-川麻.md"), std::ios::binary);
+        ofs << "# 00 雀理牌效-川麻\n\n"
+               "<!-- mt: 牌组=核心牌型; 权重=60 -->\n\n"
+               "开篇速记导览（实战前 30 秒速览）：\n\n"
+               "| 维度 | 核心速记框架（实战 1 秒推导） |\n"
+               "| --- | --- |\n"
+               "| 拆搭五开关 | 定缺张多优先、六搭不拆三、缺将拆大肚、四对碰牌、一进听超 4 门 12 张切木筒理论 |\n\n"
+               "## 一、开局与拆搭\n\n"
+               "### 1.1 定缺与出缺顺序\n\n"
+               "<!-- mt: 牌组=核心牌型; 标签=定缺决策; 权重=95 -->\n\n"
+               "速记：定缺看「张多 > 成牌 > 对子 > 搭子」，差一张看成牌。\n\n"
+               "正文补充说明：行牌阶段有缺先清缺。\n\n"
+               "## 二、必记牌型\n\n"
+               "### 2.1 四人抬轿\n\n"
+               "<!-- mt: 牌组=核心牌型; 标签=四人抬轿; 权重=96 -->\n\n"
+               "速记：双面+双面 8 门 28 张，换卡搭减 1 门 4 张。\n\n"
+               "| 牌组结构 | 名称 | 进张集合 | 进张门数 | 纯摸机会数 |\n"
+               "| --- | --- | --- | --- | --- |\n"
+               "| 45筒+78条 | 双面搭+双面搭 | 3456筒+6789条 | 8 | 28 |\n";
+    }
+
+    AppController app(scratch.root);
+    app.config().knowledge.personal_live_dir = synth_personal;
+    app.config().knowledge.personal_builtin_dir = source_root / "data/personal_kb";
+    app.config().knowledge.general_builtin_dir = source_root / "data/builtin_kb";
+    app.config().knowledge.enable_personal_live_override = true;
+    app.initialize();
+
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1280, 800);
+    ui::load_chinese_fonts(1.0f, {synth_personal}, source_root / "data/fonts");
+    ui::apply_game_theme();
+    MT_ASSERT(io.Fonts->Build());
+
+    render_dojo(app);
+    MT_ASSERT_EQ(ui::deck_lesson_label(app, "deck_builtin_beginner", 0), std::string("一、认牌与行牌"));
+    MT_ASSERT_EQ(ui::deck_lesson_label(app, "deck_builtin_beginner", 1), std::string("二、胡牌与听牌"));
+    MT_ASSERT_EQ(ui::deck_lesson_label(app, "deck_personal_tenpai", 0), std::string("速记导览"));
+    MT_ASSERT_EQ(ui::deck_lesson_label(app, "deck_personal_tenpai", 1), std::string("一、开局与拆搭"));
+
+    render_dojo(app, button_id("/##dojo_decks", "##deck_deck_personal_tenpai"));
+    const auto overview_text = render_dojo(app);
+    MT_ASSERT(overview_text.find("速记导览") != std::string::npos);
+    MT_ASSERT(overview_text.find("拆搭五开关") != std::string::npos);
+
+    render_dojo(app, button_id("/##beginner_course", "##lesson_pill_1"));
+    const auto chapter1_text = render_dojo(app);
+    MT_ASSERT(chapter1_text.find("定缺看「张多 > 成牌 > 对子 > 搭子」") != std::string::npos);
+    // Raw "速记：" prefix is stripped inside the pill-badged callout card
+    MT_ASSERT(chapter1_text.find("速记：定缺看") == std::string::npos);
+
+    // Narrow high-scale verification (440x640 @ 1.45x): allow 3 frames for resize + vertical scrollbar toggle to settle.
+    io.DisplaySize = ImVec2(440, 640);
+    ui::load_chinese_fonts(1.45f, {synth_personal}, source_root / "data/fonts");
+    ui::apply_game_theme();
+    MT_ASSERT(io.Fonts->Build());
+
+    render_dojo(app);
+    render_dojo(app);
+    render_dojo(app);
+    const auto* narrow_ch1 = active_window_with("/##theory");
+    MT_ASSERT(narrow_ch1 != nullptr);
+    MT_ASSERT(narrow_ch1->Pos.x + narrow_ch1->Size.x <= io.DisplaySize.x);
+    MT_ASSERT_EQ(narrow_ch1->ScrollMax.x, 0.0f);
+
+    render_dojo(app, button_id("/##beginner_course", "##lesson_pill_0"));
+    render_dojo(app);
+    render_dojo(app);
+    render_dojo(app);
+    const auto* narrow_ov = active_window_with("/##theory");
+    MT_ASSERT(narrow_ov != nullptr);
+    MT_ASSERT(narrow_ov->Pos.x + narrow_ov->Size.x <= io.DisplaySize.x);
+    MT_ASSERT_EQ(narrow_ov->ScrollMax.x, 0.0f);
 }

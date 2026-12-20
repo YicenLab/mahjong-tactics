@@ -1,3 +1,4 @@
+#include "coach/knowledge_base.hpp"
 #include "ui/beginner_course_internal.hpp"
 #include "ui/layout_context.hpp"
 #include "ui/theme.hpp"
@@ -263,11 +264,43 @@ void draw_text_block(const BeginnerBlock& block, float avail_w, float gap, const
     }
 }
 
-void draw_key_takeaway_box(const std::vector<const BeginnerBlock*>& blocks, float avail_w, float gap) {
+bool strip_quick_note_prefix(const BeginnerBlock& src, BeginnerBlock& out) {
+    constexpr std::string_view kPrefixZh = "速记：";
+    constexpr std::string_view kPrefixAscii = "速记:";
+    std::string_view prefix;
+    if (src.text.starts_with(kPrefixZh)) prefix = kPrefixZh;
+    else if (src.text.starts_with(kPrefixAscii)) prefix = kPrefixAscii;
+    else return false;
+
+    out = src;
+    out.text.erase(0, prefix.size());
+    while (!out.text.empty() && out.text.front() == ' ') out.text.erase(0, 1);
+
+    size_t to_strip = prefix.size();
+    for (auto& span : out.spans) {
+        if (to_strip == 0) break;
+        if (span.text.empty()) continue;
+        const size_t n = std::min(to_strip, span.text.size());
+        span.text.erase(0, n);
+        to_strip -= n;
+    }
+    for (auto& span : out.spans) {
+        if (span.text.empty()) continue;
+        while (!span.text.empty() && span.text.front() == ' ') span.text.erase(0, 1);
+        break;
+    }
+    return !out.text.empty();
+}
+
+void draw_callout_box(const char* badge_label,
+                      const std::vector<const BeginnerBlock*>& blocks,
+                      float avail_w,
+                      float gap,
+                      bool compact) {
     if (blocks.empty()) return;
     const auto& pal = palette();
-    const float pad_x = 18.0f;
-    const float pad_y = 14.0f;
+    const float pad_x = compact ? 14.0f : 18.0f;
+    const float pad_y = compact ? 10.0f : 14.0f;
     const float inner_w = std::max(40.0f, avail_w - pad_x * 2.0f);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -278,10 +311,10 @@ void draw_key_takeaway_box(const std::vector<const BeginnerBlock*>& blocks, floa
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(ImVec2(p0.x + pad_x, p0.y + pad_y));
     ImGui::BeginGroup();
-    draw_pill_badge("核心结论", pal.accent_primary, 0.16f);
-    ImGui::Dummy(ImVec2(0.0f, gap * 0.7f));
+    draw_pill_badge(badge_label, pal.accent_primary, 0.16f);
+    ImGui::Dummy(ImVec2(0.0f, gap * (compact ? 0.45f : 0.7f)));
     for (size_t k = 0; k < blocks.size(); ++k) {
-        const std::string pfx = "takeaway_tiles_" + std::to_string(k);
+        const std::string pfx = "callout_tiles_" + std::to_string(k);
         ImGui::PushID(static_cast<int>(k));
         draw_text_block(*blocks[k], inner_w, gap * 0.85f, pfx.c_str());
         ImGui::PopID();
@@ -292,8 +325,8 @@ void draw_key_takeaway_box(const std::vector<const BeginnerBlock*>& blocks, floa
     const ImVec2 p1(p0.x + avail_w, item_max.y + pad_y);
 
     splitter.SetCurrentChannel(dl, 0);
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.card_bg), 12.0f);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.hairline), 12.0f, 0, 1.0f);
+    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.card_bg), compact ? 10.0f : 12.0f);
+    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.hairline), compact ? 10.0f : 12.0f, 0, 1.0f);
     splitter.Merge(dl);
 
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y));
@@ -322,11 +355,12 @@ void draw_table_cell(const BeginnerBlock& block, size_t row_idx, size_t col_idx,
         const float th = tw * 1.40f;
         const int max_per_row = std::max(1, static_cast<int>((cell_avail + 3.0f) / (tw + 3.0f)));
         const std::string uid = "tbl_r" + std::to_string(row_idx) + "_c" + std::to_string(col_idx);
+        ImGui::BeginGroup();
         draw_tile_strip(uid.c_str(), tiles, tw, th, Suit::None, max_per_row);
-        ImGui::Dummy(ImVec2(0.0f, 2.0f));
-        ImGui::PushFont(safe_font(fonts().small));
-        wrapped_text(cell_text, pal.ink_secondary);
-        ImGui::PopFont();
+        ImGui::EndGroup();
+        if (LayoutContext::current().pointer == PointerMode::Mouse && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", cell_text.c_str());
+        }
     } else {
         wrapped_text(cell_text, pal.ink_primary);
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
@@ -479,8 +513,6 @@ void draw_tile_samples_tray(const char* id_prefix,
     const float tw = std::min(base_tile_w, std::max(20.0f, inner_w - 6.0f));
     const float th = tw * (base_tile_h / base_tile_w);
     const int max_per_row = std::max(1, static_cast<int>((inner_w + 3.0f) / (tw + 3.0f)));
-    ImFont* sf = safe_font(fonts().small);
-    const float label_fs = sf->FontSize * 0.86f;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImDrawListSplitter splitter;
@@ -497,8 +529,7 @@ void draw_tile_samples_tray(const char* id_prefix,
         const auto& sample = samples[i];
         const int cols = std::min(static_cast<int>(sample.tiles.size()), max_per_row);
         const float strip_w = cols * tw + std::max(0, cols - 1) * 3.0f;
-        const float lbl_w = sf->CalcTextSizeA(label_fs, FLT_MAX, 0.0f, sample.label.c_str()).x;
-        const float group_w = std::min(inner_w, std::max(strip_w, lbl_w));
+        const float group_w = std::min(inner_w, strip_w);
 
         if (i > 0 && line_used + sample_gap + group_w <= inner_w) {
             ImGui::SameLine(0.0f, sample_gap);
@@ -511,13 +542,10 @@ void draw_tile_samples_tray(const char* id_prefix,
         ImGui::BeginGroup();
         const std::string strip_id = std::string(id_prefix) + "_s" + std::to_string(i);
         draw_tile_strip(strip_id.c_str(), sample.tiles, tw, th, Suit::None, max_per_row);
-        ImGui::Dummy(ImVec2(0.0f, 2.0f));
-        ImGui::PushFont(sf);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner_w);
-        ImGui::TextColored(pal.ink_secondary, "%s", sample.label.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::PopFont();
         ImGui::EndGroup();
+        if (LayoutContext::current().pointer == PointerMode::Mouse && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", sample.label.c_str());
+        }
     }
 
     ImGui::EndGroup();
@@ -546,7 +574,7 @@ void draw_topic(const BeginnerTopic& topic, float gap) {
         const auto& block = topic.blocks[i];
         ImGui::PushID(static_cast<int>(i));
 
-        if (block.kind == BeginnerBlockKind::Subheading && block.text == "核心结论") {
+        if (block.kind == BeginnerBlockKind::Subheading && is_core_takeaway_heading(block.text)) {
             std::vector<const BeginnerBlock*> takeaway;
             size_t j = i + 1;
             while (j < topic.blocks.size()) {
@@ -560,7 +588,7 @@ void draw_topic(const BeginnerTopic& topic, float gap) {
                 }
             }
             if (!takeaway.empty()) {
-                draw_key_takeaway_box(takeaway, ImGui::GetContentRegionAvail().x, gap);
+                draw_callout_box("核心结论", takeaway, ImGui::GetContentRegionAvail().x, gap, false);
                 ImGui::Dummy(ImVec2(0.0f, gap * 0.6f));
                 ImGui::PopID();
                 i = j - 1;
@@ -570,9 +598,9 @@ void draw_topic(const BeginnerTopic& topic, float gap) {
 
         switch (block.kind) {
             case BeginnerBlockKind::Subheading:
-                if (i != 0) ImGui::Dummy(ImVec2(0.0f, gap * 1.1f));
-                heading(block.text, fonts().bold, pal.accent_primary);
-                ImGui::Dummy(ImVec2(0.0f, gap * 0.35f));
+                if (i != 0) ImGui::Dummy(ImVec2(0.0f, gap * (block.nested ? 0.75f : 1.1f)));
+                heading(block.text, fonts().bold, block.nested ? pal.ink_primary : pal.accent_primary);
+                ImGui::Dummy(ImVec2(0.0f, gap * (block.nested ? 0.25f : 0.35f)));
                 break;
             case BeginnerBlockKind::Bullet:
                 draw_text_block(block, ImGui::GetContentRegionAvail().x, gap, "bul_tiles");
@@ -580,9 +608,16 @@ void draw_topic(const BeginnerTopic& topic, float gap) {
             case BeginnerBlockKind::NumberedItem:
                 draw_text_block(block, ImGui::GetContentRegionAvail().x, gap, "num_tiles");
                 break;
-            case BeginnerBlockKind::Paragraph:
-                draw_text_block(block, ImGui::GetContentRegionAvail().x, gap, "para_tiles");
+            case BeginnerBlockKind::Paragraph: {
+                BeginnerBlock quick_note;
+                if (strip_quick_note_prefix(block, quick_note)) {
+                    draw_callout_box("速记", {&quick_note}, ImGui::GetContentRegionAvail().x, gap, true);
+                    ImGui::Dummy(ImVec2(0.0f, gap * 0.55f));
+                } else {
+                    draw_text_block(block, ImGui::GetContentRegionAvail().x, gap, "para_tiles");
+                }
                 break;
+            }
             case BeginnerBlockKind::Table:
                 ImGui::Dummy(ImVec2(0.0f, gap * 0.3f));
                 draw_table(block, gap);

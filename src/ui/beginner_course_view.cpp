@@ -81,6 +81,56 @@ size_t lesson_practiced_count(const AppController& app, const BeginnerLesson& le
     return practiced;
 }
 
+std::string to_chinese_numeral(size_t n) {
+    static constexpr const char* kDigits[] = {"", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
+    if (n == 0 || n >= 100) return std::to_string(n);
+    if (n < 10) return kDigits[n];
+    const size_t tens = n / 10;
+    const size_t ones = n % 10;
+    std::string out;
+    if (tens > 1) out += kDigits[tens];
+    out += "十";
+    if (ones > 0) out += kDigits[ones];
+    return out;
+}
+
+bool title_has_own_number(std::string_view title) {
+    if (title == "速记导览") return true;
+    if (title.rfind("第", 0) == 0) return true;
+    // ASCII numeric prefix like "1. " / "01 " / "1、"
+    size_t digit_end = 0;
+    while (digit_end < title.size() && title[digit_end] >= '0' && title[digit_end] <= '9') ++digit_end;
+    if (digit_end > 0 && digit_end < title.size()) {
+        const std::string_view rest = title.substr(digit_end);
+        if (rest.front() == '.' || rest.front() == ' ' || rest.rfind("、", 0) == 0) return true;
+    }
+    // Chinese numeral prefix like "一、" / "十一、"
+    static constexpr std::string_view kCnDigits[] = {"一", "二", "三", "四", "五", "六", "七", "八", "九", "十"};
+    size_t pos = 0;
+    while (pos < title.size()) {
+        bool matched = false;
+        for (const auto d : kCnDigits) {
+            if (title.compare(pos, d.size(), d) == 0) {
+                pos += d.size();
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) break;
+    }
+    return pos > 0 && title.compare(pos, 3, "、") == 0;
+}
+
+std::string format_lesson_pill_label(const std::vector<BeginnerLesson>& lessons, size_t index) {
+    const std::string& title = lessons[index].title;
+    if (title_has_own_number(title)) return title;
+    size_t seq = 0;
+    for (size_t i = 0; i <= index; ++i) {
+        if (lessons[i].title != "速记导览") ++seq;
+    }
+    return to_chinese_numeral(seq) + "、" + title;
+}
+
 void draw_lesson_step_bar(const AppController& app,
                           const std::string& deck_id,
                           const std::vector<BeginnerLesson>& lessons,
@@ -102,7 +152,7 @@ void draw_lesson_step_bar(const AppController& app,
         ImGui::SetNextItemWidth(avail_w);
         if (ImGui::BeginCombo("##lesson_picker", label.c_str())) {
             for (size_t i = 0; i < lessons.size(); ++i) {
-                const std::string item = std::to_string(i + 1) + " · " + lessons[i].title;
+                const std::string item = format_lesson_pill_label(lessons, i) + "###lesson_item_" + std::to_string(i);
                 if (accepted_tap(ImGui::Selectable(item.c_str(), i == selected, 0, ImVec2(0, pill_h)))) selected = i;
                 if (i == selected) ImGui::SetItemDefaultFocus();
             }
@@ -127,7 +177,7 @@ void draw_lesson_step_bar(const AppController& app,
         total_practiced += practiced;
 
         const bool active = (i == selected);
-        const std::string label = std::to_string(i + 1) + " " + lesson.title;
+        const std::string label = format_lesson_pill_label(lessons, i);
         ImFont* lf = active ? bf : sf;
         const float font_sz = sf->FontSize;
         const float text_w = lf->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, label.c_str()).x;
@@ -319,9 +369,8 @@ void draw_quiz(AppController& app,
             heading("本课自测完成", fonts().heading, badge_col);
             ImGui::Dummy(ImVec2(0.0f, gap * 0.5f));
 
-            char score_buf[128];
-            std::snprintf(score_buf, sizeof(score_buf), "答对 %zu / %zu 题   ·   已同步至记忆牌组复习计划",
-                          correct, total);
+            const std::string score_buf = "答对 " + std::to_string(correct) + " / " + std::to_string(total) +
+                                          " 题   ·   已同步至记忆牌组复习计划";
             wrapped_text(score_buf, pal.ink_secondary);
 
             ImGui::Dummy(ImVec2(0.0f, gap * 2.0f));
@@ -458,6 +507,12 @@ void reset_study_guide_view(const AppController& app,
 
 std::size_t deck_lesson_count(const AppController& app, const std::string& deck_id) {
     return get_deck_lessons(app, deck_id).size();
+}
+
+std::string deck_lesson_label(const AppController& app, const std::string& deck_id, std::size_t index) {
+    const auto& lessons = get_deck_lessons(app, deck_id);
+    if (index >= lessons.size()) return {};
+    return format_lesson_pill_label(lessons, index);
 }
 
 std::size_t beginner_lesson_count(const AppController& app) {
