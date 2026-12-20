@@ -295,7 +295,7 @@ void swap_actions(AppController& app, TableUiState& state, const std::vector<Til
     center_line(state, "已选 " + std::to_string(chosen.size()) + " / 3 张" +
                 (chosen.empty() ? "" : " · " + tiles_to_compact_zh(chosen)), width - 2.0f * pad, p.felt_text_muted);
     const bool ready = chosen.size() == 3;
-    const char* label = c.show_shortcuts() ? "确认换出这 3 张 (Enter)" : "确认换出这 3 张";
+    const char* label = c.show_shortcuts() ? "确认换出这 3 张 (Enter)###swap_confirm" : "确认换出这 3 张###swap_confirm";
     ImGui::SetCursorPosX(pad);
     ImGui::BeginDisabled(!ready);
     if (felt_button(label, width - 2.0f * pad, action_height(46.0f * c.density), ready)) app.submit_swap_three(chosen);

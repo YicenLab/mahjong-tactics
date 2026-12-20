@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <string_view>
 
 namespace mt::ui {
 namespace {
@@ -65,8 +67,53 @@ void render_puzzle_note(const TableScenario& sc) {
         ImGui::PopFont();
         source_badge(sc.curated_topic_tag, p.accent_primary);
     }
-    wrapped(p.ink_primary, sc.curated_explanation);
+
+    // Render structured multi-line explanations ("牌型拆解："/"最优思路："/"误手对比：") with scannable labels,
+    // while keeping single-paragraph legacy explanations intact.
+    size_t pos = 0;
+    int block_idx = 0;
+    while (pos <= sc.curated_explanation.size()) {
+        const size_t nl = sc.curated_explanation.find('\n', pos);
+        const std::string line = (nl == std::string::npos)
+            ? sc.curated_explanation.substr(pos)
+            : sc.curated_explanation.substr(pos, nl - pos);
+        if (!line.empty()) {
+            if (block_idx > 0) vertical_gap(4.0f);
+            struct SectionSpec {
+                std::string_view prefix;
+                const char* label;
+                ImVec4 label_col;
+                ImVec4 body_col;
+            };
+            const SectionSpec specs[] = {
+                {"牌型拆解：", "牌型拆解", p.ink_secondary, p.ink_primary},
+                {"最优思路：", "最优思路", p.sem_optimal, p.ink_primary},
+                {"核心思路：", "核心思路", p.sem_optimal, p.ink_primary},
+                {"误手对比：", "误手对比", p.sem_acceptable, p.ink_secondary},
+            };
+            bool matched = false;
+            for (const auto& sp : specs) {
+                const size_t plen = sp.prefix.size();
+                if (line.size() > plen && line.compare(0, plen, sp.prefix) == 0) {
+                    ImGui::PushFont(small_font());
+                    wrapped(sp.label_col, sp.label);
+                    ImGui::PopFont();
+                    wrapped(sp.body_col, line.substr(plen));
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                wrapped(p.ink_primary, line);
+            }
+            ++block_idx;
+        }
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+
     if (!sc.focus_hint_tiles.empty()) {
+        vertical_gap(4.0f);
         ImGui::PushFont(small_font());
         wrapped(p.ink_secondary, "聚焦候选：" + tiles_to_compact_zh(sc.focus_hint_tiles));
         ImGui::PopFont();
@@ -139,7 +186,8 @@ void render_special_report(const TableScenario& sc, const OfflineReview& rev, bo
         if (!narrow) ImGui::EndTable();
     } else if (sc.mode == DrillMode::PengGangDecision) {
         heading("碰杠抉择方案对比");
-        if (!narrow) {
+        const bool pg_narrow = narrow || ImGui::GetContentRegionAvail().x < 430.0f * LayoutContext::current().density;
+        if (!pg_narrow) {
             if (!ImGui::BeginTable("##pg_tbl", 4, flags)) return;
             ImGui::TableSetupColumn("抉择", ImGuiTableColumnFlags_WidthStretch, 2.0f);
             ImGui::TableSetupColumn("结果状态", ImGuiTableColumnFlags_WidthStretch, 2.1f);
@@ -158,7 +206,7 @@ void render_special_report(const TableScenario& sc, const OfflineReview& rev, bo
             const auto lbl = meld_action_to_zh(o.action) + (i == 0 ? " *" : (user ? " <" : ""));
             const auto state = (o.shanten_after <= 0 ? std::string("听牌") : std::to_string(o.shanten_after) + "向") +
                                "（" + std::to_string(o.best_ukeire_count) + "张）";
-            if (narrow) {
+            if (pg_narrow) {
                 if (i) ImGui::Separator();
                 wrapped(color, lbl + " · " + state + " · 综合分 " + score_text(o.score));
                 wrapped(risk_color, o.risk_label);
@@ -171,7 +219,7 @@ void render_special_report(const TableScenario& sc, const OfflineReview& rev, bo
                 ImGui::TableNextColumn(); wrapped(p.ink_primary, score_text(o.score));
             }
         }
-        if (!narrow) {
+        if (!pg_narrow) {
             ImGui::EndTable();
             ImGui::PushFont(small_font());
             for (const auto& o : rev.meld_report.options) wrapped(p.ink_secondary, "• " + meld_action_to_zh(o.action) + "：" + o.reason);
@@ -205,9 +253,10 @@ std::string ukeire_count(const DiscardCandidate& c) {
 
 void candidate_notes(const DiscardCandidate& c) {
     const auto& p = palette();
-    char ev[100];
-    std::snprintf(ev, sizeof(ev), "净 EV %+.2f 底分 · 优质进张 %d 门", c.ev_score, c.ukeire.good_shape_kinds);
-    wrapped(p.ink_primary, ev);
+    char ev_num[32];
+    std::snprintf(ev_num, sizeof(ev_num), "%+.2f", c.ev_score);
+    wrapped(p.ink_primary, "净 EV " + std::string(ev_num) + " 底分 · 优质进张 " +
+                           std::to_string(c.ukeire.good_shape_kinds) + " 门");
     if (!c.value_detail.empty()) wrapped(p.accent_primary, "打点：" + c.value_detail);
     if (!c.safety_note.empty()) wrapped(p.ink_secondary, "防守：" + c.safety_note);
 }
@@ -401,7 +450,17 @@ void citation(const KbEntry& entry) {
     wrapped(p.ink_primary, entry.heading);
     ImGui::PopFont();
     ImGui::PushFont(small_font());
-    wrapped(p.ink_secondary, entry.summary);
+    if (entry.summary.rfind("速记：", 0) == 0 || entry.summary.rfind("速记:", 0) == 0) {
+        const size_t nl = entry.summary.find('\n');
+        if (nl == std::string::npos) {
+            wrapped(p.ink_primary, entry.summary);
+        } else {
+            wrapped(p.ink_primary, entry.summary.substr(0, nl));
+            wrapped(p.ink_secondary, entry.summary.substr(nl + 1));
+        }
+    } else {
+        wrapped(p.ink_secondary, entry.summary);
+    }
     ImGui::PopFont();
 }
 
@@ -415,7 +474,7 @@ void render_citations(const OfflineReview& rev) {
     }
     int shown = 0;
     for (const auto& entry : rev.kb_citations.primary) {
-        if (++shown > 4) break;
+        if (++shown > 3) break;
         begin_card(("##kb_card_" + entry.id).c_str(), p.card_bg);
         citation(entry);
         end_card();

@@ -414,7 +414,7 @@ PureHandSpacing compute_pure_hand_spacing(float avail_h, float prompt_h, float t
 
 float landscape_review_width(ImVec2 total, float density) {
     constexpr float kQuestionMinWidth = 280.0f;
-    const float side_w = std::min(total.x, std::max(340.0f * density, total.x * 0.52f));
+    const float side_w = std::min(total.x, std::max(340.0f * density, std::floor(total.x * 0.52f)));
     // Use a single pane if the leftover space cannot show a usable question.
     return total.x - side_w < kQuestionMinWidth * density ? total.x : side_w;
 }

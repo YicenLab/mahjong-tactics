@@ -95,6 +95,10 @@ MT_TEST(curated_puzzle_bank_loads_scopes_and_verifies_all_396_puzzles_with_engin
         MT_ASSERT(p.explanation.find("日麻") == std::string::npos);
         MT_ASSERT(p.explanation.find("立直") == std::string::npos);
         MT_ASSERT(p.explanation.find("役牌") == std::string::npos);
+        MT_ASSERT(p.explanation.find("雀头") == std::string::npos);
+        MT_ASSERT(p.explanation.find("两面") == std::string::npos);
+        MT_ASSERT(p.explanation.find("二阶听牌加权总值") == std::string::npos);
+        MT_ASSERT(p.explanation.find("等等") == std::string::npos);
 
         auto hand = parse_hand(p.hand_code);
         MT_ASSERT(hand.has_value());

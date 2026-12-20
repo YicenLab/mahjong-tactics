@@ -650,7 +650,7 @@ void answer(Screen& s, DrillMode mode) {
             chosen.push_back(tiles[i]);
         }
         s.require(s.app.swap_selected_indices.size() == 3, "could not tap three same-suit tiles");
-        s.click(s.label_containing("确认换出", stage), stage);
+        s.click("###swap_confirm", stage);
         s.require(std::equal(chosen.begin(), chosen.end(), s.app.current_review().user_swap_tiles.begin()), "swap confirmation lost selected tiles");
     } else if (mode == DrillMode::TenpaiSpeed) {
         for (int t = 0; t < 27; ++t) touch_box(s, "tp_p_" + std::to_string(t), stage);
