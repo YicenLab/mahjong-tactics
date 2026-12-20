@@ -238,7 +238,7 @@ else()
     target_link_libraries(mahjong_tactics PRIVATE mt_app imgui_sdl2_gl3)
 endif()
 if(MINGW)
-    target_link_options(mahjong_tactics PRIVATE -municode -static-libgcc -static-libstdc++)
+    target_link_options(mahjong_tactics PRIVATE -municode -static)
 endif()
 
 # Copy built-in data assets alongside executable for portable deployment
