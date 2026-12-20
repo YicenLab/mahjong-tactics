@@ -185,7 +185,7 @@ void analyze_opponents(TableScenario& scenario) {
             sig.tag_id = "opponent_early_void";
             sig.badge = std::to_string(opp.void_cleared_turn) + "巡天缺";
             sig.detail = opp.name + "在前 " + std::to_string(opp.void_cleared_turn) +
-                         " 巡即打完缺门（" + suit_to_zh(opp.void_suit) + "），属于《盯防对象》高危天缺快听者。";
+                         " 巡即打完缺门（" + suit_to_zh(opp.void_suit) + "），属于重点盯防的高危天缺快听者。";
             sig.severity = (scenario.phase == RoundPhase::Opening) ? 2 : 3;
             if (scenario.phase == RoundPhase::Late) opp.suspected_tenpai = true;
             opp.threats.push_back(sig);

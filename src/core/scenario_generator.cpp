@@ -406,7 +406,7 @@ TableScenario ScenarioGenerator::generate_koujue_chaidada(const IRuleset& rulese
     sc.ruleset_id = ruleset.id();
     sc.mode = DrillMode::KoujueChaidada;
     sc.title = "口诀拆搭 · " + pick.second;
-    sc.prompt_hint = "运用《麻将口诀》拆搭原则，选择效率最高的一张出牌";
+    sc.prompt_hint = "运用常见拆搭口诀原则，选择效率最高的一张出牌";
     sc.self_void_suit = ruleset.requires_void_suit() ? perm[2] : Suit::None;
     sc.self_hand = build_permuted_hand(pick.first, perm);
     auto sorted = sc.self_hand.to_sorted_tiles();
@@ -440,7 +440,7 @@ TableScenario ScenarioGenerator::generate_must_know_shapes(const IRuleset& rules
     sc.ruleset_id = ruleset.id();
     sc.mode = DrillMode::MustKnowShapes;
     sc.title = "必记牌型 · " + pick.second;
-    sc.prompt_hint = "识别《麻将必须记牌型》中的高效组合，切出多余杂牌保留最强结构";
+    sc.prompt_hint = "识别经典必记牌型中的高效组合，切出多余杂牌保留最强结构";
     sc.self_void_suit = ruleset.requires_void_suit() ? perm[2] : Suit::None;
     sc.self_hand = build_permuted_hand(pick.first, perm);
     // Ensure exactly 14 tiles

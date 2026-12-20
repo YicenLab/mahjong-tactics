@@ -27,13 +27,11 @@ void scan_suit_patterns(const std::array<uint8_t, 9>& a, BlockSummary& out) {
             out.has_seven_run = true;
         }
     }
-    // 边肚: xxy z (4456) or x y zz (4566)
-    for (int i = 0; i <= 5; ++i) {
-        if ((a[i] >= 2 && a[i + 1] >= 1 && a[i + 2] >= 1) ||
-            (a[i] >= 1 && a[i + 1] >= 1 && a[i + 2] >= 2)) {
-            if (i <= 6 && a[i] >= 1 && a[i + 1] >= 1 && a[i + 2] >= 1) {
-                out.has_biandu = true;
-            }
+    // 边肚: AABC (如 1123 / 3345) 或 ABCC (如 4566 / 5677)，排除 3-1-1 暗刻带双面误判
+    for (int i = 0; i <= 6; ++i) {
+        if ((a[i] == 2 && a[i + 1] == 1 && a[i + 2] == 1) ||
+            (a[i] == 1 && a[i + 1] == 1 && a[i + 2] == 2)) {
+            out.has_biandu = true;
         }
     }
     // 大肚: x y y z (3445)
@@ -145,7 +143,8 @@ BlockSummary analyze_hand_blocks(const Hand& hand, Suit void_suit) {
         out.has_siren_taijiao = true;
         out.yijinting_label = (out.ryanmen >= 2) ? "标准四人抬轿（双面+双面）" : "四人抬轿（无将一向听）";
     }
-    if (out.complete_melds == 2 && (out.has_five_run || out.has_four_run || out.has_ankou_single || out.has_ankou_jump) &&
+    if (out.complete_melds == 2 && out.pairs == 0 &&
+        (out.has_five_run || out.has_four_run || out.has_ankou_single || out.has_ankou_jump) &&
         taatsu >= 1) {
         out.has_qiren_taijiao = true;
         if (out.yijinting_label.empty()) out.yijinting_label = "七人抬轿结构";

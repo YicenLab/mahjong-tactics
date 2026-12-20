@@ -125,46 +125,146 @@ OfflineReview OfflineCoach::review_discard(
         best_cand->ukeire.shanten, best_cand->ukeire.ukeire_kinds, best_cand->ukeire.remaining_count);
 
     std::vector<std::string> tag_ids;
-    for (const auto& t : rev.matched_tags) tag_ids.push_back(t.tag_id);
-    for (const auto& th : rev.analysis.threats) tag_ids.push_back(th.tag_id);
-    if (user_cand->safety == SafetyLevel::WallProtected || best_cand->safety == SafetyLevel::WallProtected) {
-        tag_ids.push_back("wall_safety");
-    }
-    if (user_cand->safety == SafetyLevel::HighDangerBigHand) {
-        tag_ids.push_back("dangerous_live_tile");
-        tag_ids.push_back("defense_retreat");
-    }
-    if (best_cand->ukeire.shanten == 0 && best_cand->ukeire.ukeire_kinds == 1) {
-        tag_ids.push_back("tanki_priority");
-    }
+    auto push_tag_unique = [&](std::string_view tid) {
+        if (tid.empty()) return;
+        for (const auto& existing : tag_ids) {
+            if (existing == tid) return;
+        }
+        tag_ids.emplace_back(tid);
+    };
+    auto append_curated_topic_tags = [&](const std::string& topic_text) {
+        if (topic_text.empty()) return;
+        static constexpr std::pair<std::string_view, std::string_view> kTopicMap[] = {
+            {"六搭", "six_blocks_keep_three"},
+            {"五搭", "six_blocks_keep_three"},
+            {"两对", "pair_count_rule"},
+            {"三对", "pair_count_rule"},
+            {"定将", "pair_count_rule"},
+            {"雀头", "pair_count_rule"},
+            {"对搭", "six_blocks_keep_three"},
+            {"连牌", "biandu_vs_dadu"},
+            {"复合形", "biandu_vs_dadu"},
+            {"复合连张", "overlap_ukeire"},
+            {"边肚", "biandu_vs_dadu"},
+            {"大肚", "biandu_vs_dadu"},
+            {"边搭", "edge_before_kanchan"},
+            {"弱搭", "edge_before_kanchan"},
+            {"卡搭", "edge_before_kanchan"},
+            {"卡张", "edge_before_kanchan"},
+            {"重叠", "overlap_ukeire"},
+            {"重复", "overlap_ukeire"},
+            {"好形", "yijinting_tier"},
+            {"筋线", "suji_147_258_369"},
+            {"四人抬轿", "siren_taijiao"},
+            {"七人抬轿", "qiren_taijiao"},
+            {"一向听", "yijinting_tier"},
+            {"一进听", "yijinting_tier"},
+            {"清一色", "qingyise_pivot"},
+            {"七对", "qidui_pivot"},
+            {"对对胡", "duiduihu_pivot"},
+            {"单吊", "tanki_priority"},
+            {"单调", "tanki_priority"},
+            {"孤张", "isolated_tile_value"},
+            {"孤立", "isolated_tile_value"},
+            {"听口", "wait_patterns"},
+            {"听牌", "wait_patterns"},
+            {"多面听", "multi_wait_shapes"},
+        };
+        for (const auto& [kw, tid] : kTopicMap) {
+            if (topic_text.find(kw) != std::string::npos) {
+                push_tag_unique(tid);
+            }
+        }
+    };
+    append_curated_topic_tags(scenario.curated_topic_tag);
+    for (const auto& t : rev.matched_tags) push_tag_unique(t.tag_id);
 
-    // Wire newly expanded Sichuan advanced KB tags (endgame, peng/gang risk, river reading, EV counting)
-    if (scenario.phase == RoundPhase::Late || scenario.visible_pool.wall_remaining <= 16) {
-        tag_ids.push_back("endgame_chajiao");
-        if (scenario.visible_pool.wall_remaining <= 8) {
-            tag_ids.push_back("endgame_last_four");
+    // Pure hand tactical signals (wait quality vs raw count, tenpai shapes)
+    if (best_cand->ukeire.shanten == 0) {
+        push_tag_unique(best_cand->ukeire.ukeire_kinds >= 3 ? "multi_wait_shapes" : "wait_patterns");
+        push_tag_unique("wait_patterns");
+        if (best_cand->ukeire.ukeire_kinds == 1) {
+            push_tag_unique("tanki_priority");
+        }
+    } else if (best_cand->ukeire.shanten == 1) {
+        bool won_by_wait_quality = false;
+        for (const auto& cand : rev.analysis.candidates) {
+            if (cand.tile != best_cand->tile &&
+                cand.ukeire.shanten == 1 &&
+                cand.ukeire.remaining_count >= best_cand->ukeire.remaining_count &&
+                best_cand->ukeire.good_shape_kinds > cand.ukeire.good_shape_kinds) {
+                won_by_wait_quality = true;
+                break;
+            }
+        }
+        if (won_by_wait_quality) {
+            push_tag_unique("yijinting_tier");
+            push_tag_unique("overlap_ukeire");
         }
     }
-    bool has_quad_in_hand = false;
-    for (TileId t = 0; t < kSuitedTileCount; ++t) {
-        if (scenario.self_hand.counts[t] == 4) { has_quad_in_hand = true; break; }
-    }
-    if (has_quad_in_hand || scenario.self_hand.meld_count() >= 1) {
-        tag_ids.push_back("gang_wind_rain");
-        tag_ids.push_back("peng_discipline");
-    }
-    if (!rev.analysis.threats.empty() && scenario.phase != RoundPhase::Opening) {
-        tag_ids.push_back("river_cut_reading");
-    }
-    if (rev.analysis.best_efficiency_tile != rev.analysis.best_combined_tile ||
-        best_cand->ukeire.shanten == 0 || best_cand->expected_fan >= 1.0) {
-        tag_ids.push_back("exact_counting_ev");
-    }
-    if (rev.analysis.endgame_bailout) {
-        tag_ids.push_back("defense_retreat");
+    append_curated_topic_tags(scenario.curated_category);
+
+    // Table combat, peng/gang, river reading, and endgame defense tags apply only to real table situations
+    if (!scenario.pure_hand_mode) {
+        for (const auto& th : rev.analysis.threats) push_tag_unique(th.tag_id);
+        if (user_cand->safety == SafetyLevel::WallProtected || best_cand->safety == SafetyLevel::WallProtected) {
+            push_tag_unique("wall_safety");
+        }
+        if (user_cand->safety == SafetyLevel::HighDangerBigHand) {
+            push_tag_unique("dangerous_live_tile");
+            push_tag_unique("defense_retreat");
+        }
+        if (scenario.phase == RoundPhase::Late || scenario.visible_pool.wall_remaining <= 16) {
+            push_tag_unique("endgame_chajiao");
+            if (scenario.visible_pool.wall_remaining <= 8) {
+                push_tag_unique("endgame_last_four");
+            }
+        }
+        bool has_quad_in_hand = false;
+        for (TileId t = 0; t < kSuitedTileCount; ++t) {
+            if (scenario.self_hand.counts[t] == 4) { has_quad_in_hand = true; break; }
+        }
+        if (has_quad_in_hand || scenario.self_hand.meld_count() >= 1) {
+            push_tag_unique("gang_wind_rain");
+            push_tag_unique("peng_discipline");
+        }
+        if (!rev.analysis.threats.empty() && scenario.phase != RoundPhase::Opening) {
+            push_tag_unique("river_cut_reading");
+        }
+        if (rev.analysis.best_efficiency_tile != rev.analysis.best_combined_tile ||
+            best_cand->ukeire.shanten == 0 || best_cand->expected_fan >= 1.0) {
+            push_tag_unique("exact_counting_ev");
+        }
+        if (rev.analysis.endgame_bailout) {
+            push_tag_unique("defense_retreat");
+        }
     }
 
     rev.kb_citations = kb.query_by_tags(tag_ids, ruleset.id(), mount_mode);
+
+    if (scenario.pure_hand_mode) {
+        auto is_non_pure_primary = [](const KbEntry& e) {
+            if (e.tags.empty()) return false;
+            const std::string_view primary = e.tags.front();
+            static constexpr std::string_view kBlocked[] = {
+                "peng_discipline", "gang_wind_rain", "river_cut_reading",
+                "endgame_chajiao", "endgame_last_four", "defense_retreat",
+                "wall_safety", "dangerous_live_tile", "dingque_decision",
+                "void_suit_selection", "void_discard_order", "must_discard_void",
+                "opponent_early_void", "qingyise_threat", "duiduihu_threat",
+                "live_tile_hoarding",
+            };
+            for (const auto b : kBlocked) {
+                if (primary == b) return true;
+            }
+            return false;
+        };
+        auto prune = [&](std::vector<KbEntry>& list) {
+            list.erase(std::remove_if(list.begin(), list.end(), is_non_pure_primary), list.end());
+        };
+        prune(rev.kb_citations.primary);
+        prune(rev.kb_citations.supplementary);
+    }
     return rev;
 }
 
